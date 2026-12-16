@@ -67,36 +67,11 @@ describe('preload IPC contract', () => {
     await api.getAIVisionRuntimeConfig()
     expect(invoke).toHaveBeenLastCalledWith('ai:getVisionRuntimeConfig')
 
-    await api.getGroupExitMonitorState()
-    expect(invoke).toHaveBeenLastCalledWith('group-exit-monitor:getState')
-    await api.setGroupExitMonitorEnabled(false)
-    expect(invoke).toHaveBeenLastCalledWith('group-exit-monitor:setEnabled', false)
-    await api.setGroupExitMonitorGroups(['room@chatroom'])
-    expect(invoke).toHaveBeenLastCalledWith('group-exit-monitor:setGroups', ['room@chatroom'])
-    await api.checkGroupExitMonitorNow()
-    expect(invoke).toHaveBeenLastCalledWith('group-exit-monitor:checkNow')
-    await api.clearGroupExitMonitorEvents()
-    expect(invoke).toHaveBeenLastCalledWith('group-exit-monitor:clearEvents')
-    await api.markGroupExitMonitorRead(123)
-    expect(invoke).toHaveBeenLastCalledWith('group-exit-monitor:markRead', 123)
+    expect(api).not.toHaveProperty('getGroupExitMonitorState')
+    expect(api).not.toHaveProperty('saveLeaveNotificationRule')
     await api.listWechatActionLogs()
     expect(invoke).toHaveBeenLastCalledWith('wechat-action-log:list')
 
-    // 退群通知：保存走 singleton upsert，联系人候选由 main 侧过滤。
-    const leaveDraft = {
-      name: '退群通知',
-      enabled: true,
-      ruleType: 'leave_notification',
-      trigger: 'message',
-      scope: 'group',
-      conditions: {},
-      actions: [],
-      cooldownSeconds: 0,
-      replyDelaySeconds: 2,
-      leaveNotification: { target: { type: 'file_transfer' }, template: '[退群监测]' }
-    } as never
-    await api.saveLeaveNotificationRule(leaveDraft)
-    expect(invoke).toHaveBeenLastCalledWith('automation:saveLeaveNotificationRule', leaveDraft)
     await api.listSendableContacts()
     expect(invoke).toHaveBeenLastCalledWith('automation:listSendableContacts')
 
@@ -261,25 +236,4 @@ describe('preload IPC contract', () => {
     expect(removeListener).toHaveBeenCalledWith('wcdb-change', listener)
   })
 
-  it('unsubscribes the same listener registered for group exit state', async () => {
-    const api = await loadApi()
-    const callback = vi.fn()
-    const unsubscribe = api.onGroupExitMonitorState(callback)
-    expect(on).toHaveBeenCalledWith('group-exit-monitor:state', expect.any(Function))
-    const listener = on.mock.calls.at(-1)?.[1]
-    listener(
-      {},
-      {
-        events: [],
-        running: false,
-        nativeMonitorActive: false,
-        monitoredGroupCount: 0,
-        lastReadAt: 0,
-        unreadCount: 0
-      }
-    )
-    expect(callback).toHaveBeenCalledOnce()
-    unsubscribe()
-    expect(removeListener).toHaveBeenCalledWith('group-exit-monitor:state', listener)
-  })
 })

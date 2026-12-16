@@ -43,7 +43,7 @@ function renderGallery(
   )
 }
 
-describe('官方模板画廊', () => {
+describe('可安装扩展详情', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -92,9 +92,9 @@ describe('官方模板画廊', () => {
       template({
         template: {
           ...template().template,
-          templateId: 'douyin-sender',
-          extensionId: 'com.example.douyin-sender',
-          name: '抖音视频处理',
+          templateId: 'sample-processor',
+          extensionId: 'com.example.sample-processor',
+          name: '示例处理器',
           requires: { python: { required: true }, chrome: { required: true } }
         },
         state: 'not-installed',
@@ -146,6 +146,6 @@ describe('官方模板画廊', () => {
         />
       </ToastProvider>
     )
-    expect(screen.getByText(/没有携带模板资源/)).toBeTruthy()
+    expect(screen.getByText(/此扩展暂不可用/)).toBeTruthy()
   })
 })

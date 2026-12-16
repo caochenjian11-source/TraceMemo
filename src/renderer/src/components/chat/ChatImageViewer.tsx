@@ -181,7 +181,7 @@ export function ChatImageViewer({
             >
               <span aria-hidden>⟲</span>
             </IconButton>
-            {onDownloadOriginal && !isOriginal && !loadedOriginal && (
+            {onDownloadOriginal && !isOriginal && (
               <>
                 <Separator orientation="vertical" className="mx-1 h-5" />
                 <Button
@@ -189,10 +189,10 @@ export function ChatImageViewer({
                   variant="ghost"
                   size="sm"
                   className="h-7 shrink-0 px-2.5 text-xs font-medium"
-                  disabled={downloadingOriginal}
+                  disabled={downloadingOriginal || loadedOriginal}
                   onClick={() => void handleDownloadOriginal()}
                 >
-                  {downloadingOriginal ? '加载原图中...' : '加载原图'}
+                  {loadedOriginal ? '已加载原图' : downloadingOriginal ? '加载原图中...' : '加载原图'}
                 </Button>
                 {downloadError && (
                   <span

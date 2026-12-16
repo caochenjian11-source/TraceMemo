@@ -27,7 +27,7 @@ import {
   type ScheduledReportDraft,
   type ScheduledReportTargetType
 } from './model/scheduled-report-model'
-import { LeaveNotificationTargetPicker } from './LeaveNotificationTargetPicker'
+import { ScheduledReportTargetPicker } from './ScheduledReportTargetPicker'
 
 /**
  * ScheduledReportEditor —— 「自动化 → 规则 → 定时日报」的编辑器。
@@ -44,7 +44,7 @@ export interface ScheduledReportEditorProps {
   initialDraft: ScheduledReportDraft
   /** 可选群聊（自动化既有的群列表，与其它规则类型同一来源）。 */
   groups: Array<{ id: string; name: string }>
-  /** 「指定好友」的候选项（与退群通知共用同一个来源与组件）。 */
+  /** 「指定好友」的候选项。 */
   sendableContacts: Array<{ id: string; name: string }>
   saving: boolean
   /** 返回「定时日报」规则列表（**不是**退回自动化首页）。 */
@@ -60,7 +60,7 @@ export interface ScheduledReportEditorProps {
    * 界面必须让用户**看见原来的目标是什么**再重选。
    */
   legacyTarget?: string
-  /** 微信异常通知的入口（底部一块，与退群通知同一套开关组件）。 */
+  /** 微信异常通知的入口。 */
   notificationSlot?: React.ReactNode
 }
 
@@ -169,7 +169,7 @@ export function ScheduledReportEditor({
         <div>
           <h2>{draft.name.trim() || '新建定时日报'}</h2>
           <p>按设定时间自动生成日报，并发送到指定微信会话。</p>
-          <div className="automation-leave-status-row">
+          <div className="automation-report-status-row">
             <span className="automation-field-label">启用这条自动化</span>
             <Switch
               checked={draft.enabled}
@@ -199,7 +199,11 @@ export function ScheduledReportEditor({
       ) : null}
 
       {legacyTarget ? (
-        <p className="automation-notice warning" role="status" data-testid="scheduled-legacy-target">
+        <p
+          className="automation-notice warning"
+          role="status"
+          data-testid="scheduled-legacy-target"
+        >
           这条规则是升级前创建的，当时的发送目标（{legacyTarget}）无法自动对应到新的选项。
           请重新选择发送目标后再保存。
         </p>
@@ -282,7 +286,7 @@ export function ScheduledReportEditor({
                 value={draft.group}
                 onValueChange={(value) => patch({ group: value })}
                 aria-label="日报来源"
-                className="automation-leave-contact-picker"
+                className="automation-report-contact-picker"
               >
                 <Input
                   value={groupFilter}
@@ -290,12 +294,12 @@ export function ScheduledReportEditor({
                   placeholder="搜索群聊"
                   aria-label="搜索群聊"
                 />
-                <div className="automation-leave-contact-list">
+                <div className="automation-report-contact-list">
                   {visibleGroups.length === 0 ? (
                     <p className="automation-group-empty">没有可选的群聊</p>
                   ) : (
                     visibleGroups.map((group) => (
-                      <div key={group.id} className="automation-leave-radio option">
+                      <div key={group.id} className="automation-report-radio option">
                         <RadioGroupItem value={group.id} id={`scheduled-source-${group.id}`} />
                         <label htmlFor={`scheduled-source-${group.id}`}>{group.name}</label>
                       </div>
@@ -425,12 +429,12 @@ export function ScheduledReportEditor({
               value={draft.targetType}
               onValueChange={(value) => selectTargetType(value as ScheduledReportTargetType)}
               aria-label="生成后发送到哪里"
-              className="automation-leave-targets"
+              className="automation-report-targets"
             >
               {SCHEDULED_REPORT_TARGET_OPTIONS.map((option) => (
-                <div key={option.type} className="automation-leave-radio option">
+                <div key={option.type} className="automation-report-radio option">
                   <RadioGroupItem value={option.type} id={`scheduled-target-${option.type}`} />
-                  <div className="automation-leave-radio-body">
+                  <div className="automation-report-radio-body">
                     <label htmlFor={`scheduled-target-${option.type}`}>{option.label}</label>
                     <small>{option.description}</small>
                   </div>
@@ -441,7 +445,7 @@ export function ScheduledReportEditor({
             {draft.targetType === 'contact' ? (
               <div className="automation-field">
                 <span className="automation-field-label">指定好友</span>
-                <LeaveNotificationTargetPicker
+                <ScheduledReportTargetPicker
                   contacts={sendableContacts}
                   selectedId={draft.targetContactId}
                   onSelect={(id) => patch({ targetContactId: id })}
@@ -473,9 +477,7 @@ export function ScheduledReportEditor({
           </section>
         </div>
 
-        <aside className="automation-editor-side">
-          {notificationSlot}
-        </aside>
+        <aside className="automation-editor-side">{notificationSlot}</aside>
       </div>
     </div>
   )

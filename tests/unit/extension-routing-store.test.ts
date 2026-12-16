@@ -77,9 +77,9 @@ describe('扩展路由配置存储', () => {
   it('卸载后裁剪，重装不会继承旧优先级', () => {
     const { store } = tempStore()
     store.upsert('com.example.keyword-bot', { priority: 5 })
-    store.upsert('com.example.douyin-sender', { priority: 6 })
-    const pruned = store.prune(['com.example.douyin-sender'])
-    expect(pruned.entries.map((entry) => entry.extensionId)).toEqual(['com.example.douyin-sender'])
+    store.upsert('com.example.morning-digest', { priority: 6 })
+    const pruned = store.prune(['com.example.morning-digest'])
+    expect(pruned.entries.map((entry) => entry.extensionId)).toEqual(['com.example.morning-digest'])
   })
 
   it('文件损坏时回到空白配置而不是抛异常', () => {

@@ -21,7 +21,7 @@ interface AppShellProps {
   activePinnedExtensionId?: string | null
   onOpenPinnedExtension?: (item: PinnedExtensionNavItem) => void
   onOpenSettings: () => void
-  onOpenGuide: () => void
+  onOpenGuide?: () => void
   appearanceTheme?: 'system' | 'light' | 'dark'
   compactMode?: boolean
   children: React.ReactNode
@@ -41,10 +41,7 @@ export function AppShell({
   dbReady,
   dbConnecting = false,
   onPageChange,
-  activePinnedExtensionId,
-  onOpenPinnedExtension,
   onOpenSettings,
-  onOpenGuide,
   appearanceTheme = 'system',
   compactMode = false,
   children
@@ -73,7 +70,7 @@ export function AppShell({
           <BrandLogo />
           <span className="app-brand-copy">
             <strong>TraceMemo</strong>
-            <span>本地智能工作台</span>
+            <span>客户服务工作台</span>
           </span>
           <button
             type="button"
@@ -88,22 +85,7 @@ export function AppShell({
         <PrimaryNavigation
           activePage={activePage}
           onPageChange={onPageChange}
-          activePinnedExtensionId={activePinnedExtensionId}
-          onOpenPinnedExtension={onOpenPinnedExtension}
         />
-        <button
-          type="button"
-          className="app-guide-launcher"
-          onClick={onOpenGuide}
-          title="重新打开新手引导"
-        >
-          <span className="app-guide-launcher-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" focusable="false">
-              <path d="M12 3 14.2 9.8 21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3Z" />
-            </svg>
-          </span>
-          <span className="app-guide-launcher-label">新手引导</span>
-        </button>
         <div className="app-rail-account">
           <AccountSummary
             selfInfo={selfInfo}
@@ -114,7 +96,7 @@ export function AppShell({
           />
         </div>
       </aside>
-      <main className="app-shell-main" aria-label={activeItem?.label || '工作区'}>
+      <main className="app-shell-main" aria-label={activePage === 'important' ? '重要消息' : activeItem?.label || '工作区'}>
         <header className="app-shell-toolbar">
           <div className="app-shell-toolbar-status">
             <span className={`app-shell-connection ${dbReady ? 'is-ready' : ''}`} aria-hidden />

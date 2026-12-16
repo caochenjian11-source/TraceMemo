@@ -13,7 +13,6 @@ import type {
   ScheduledReportNotificationSettingsResult,
   ScheduledReportResult
 } from '../../../../../shared/scheduled-report'
-import type { GroupExitMonitorState } from '../../../../../shared/group-exit-monitor'
 
 /**
  * `window.api` 的薄封装。
@@ -103,55 +102,13 @@ export const automationApi = {
 
   listGroups: (): Promise<AutomationGroupOption[]> => invoke('listAutomationGroups', []),
 
-  /** 保存「退群通知」规则（singleton upsert，id 由 main 侧固定）。 */
-  saveLeaveNotificationRule: (draft: AutomationRuleDraft): Promise<AutomationRule | null> =>
-    invoke<AutomationRule | null>('saveLeaveNotificationRule', null, draft),
-
   /**
    * 「指定好友」的可选项。
    *
    * 过滤（群聊 / 公众号 / 文件传输助手 / 自己）在 main 侧完成 ——
    * 那里才知道当前登录账号是谁。渲染层不再筛一遍，避免两套规则漂移。
    */
-  listSendableContacts: (): Promise<AutomationGroupOption[]> =>
-    invoke('listSendableContacts', []),
-
-  /**
-   * 真实已监控群聊数量。
-   *
-   * 数据源是**退群监控**，自动化不维护副本（不做二次群过滤）。
-   * 取数与退群监控页保持同一表达式，否则两个页面会对同一个数字给出不同答案。
-   */
-  async getMonitoredGroupCount(): Promise<number> {
-    const state = await invoke<GroupExitMonitorState | null>('getGroupExitMonitorState', null)
-    if (!state) return 0
-    if (state.monitorSelectionConfigured) return (state.monitoredRoomIds || []).length
-    return Number(state.monitoredGroupCount) || 0
-  },
-
-  /**
-   * 真实已监控群聊清单（含显示名），供退群通知做**二次勾选**。
-   *
-   * 与 `getMonitoredGroupCount` **同一处取数**：清单和数字必须来自同一个快照，
-   * 否则会出现"卡片说 5 个群、勾选列表只有 3 个"这种自相矛盾的界面。
-   *
-   * 名字从群列表里取（`listAutomationGroups`）。取不到的 roomId **保留原样**而不是丢掉 ——
-   * 那个群仍然被监控着，丢掉它等于悄悄缩小用户的范围。
-   *
-   * 未显式设置监控范围时返回空数组：此时没有"被监控的群"这个集合，
-   * 二次筛选无从谈起，由调用方退化成"全部"并如实说明。
-   */
-  async getMonitoredGroups(): Promise<AutomationGroupOption[]> {
-    const [state, groups] = await Promise.all([
-      invoke<GroupExitMonitorState | null>('getGroupExitMonitorState', null),
-      invoke<AutomationGroupOption[]>('listAutomationGroups', [])
-    ])
-    if (!state?.monitorSelectionConfigured) return []
-    const nameById = new Map(groups.map((group) => [group.id, group.name]))
-    return (state.monitoredRoomIds || [])
-      .map((roomId) => ({ id: roomId, name: nameById.get(roomId) || roomId }))
-      .sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'))
-  },
+  listSendableContacts: (): Promise<AutomationGroupOption[]> => invoke('listSendableContacts', []),
 
   /** 定时日报「立即执行」：与 scheduler 走同一条执行链路（manual trigger）。 */
   runScheduledReportRule: (

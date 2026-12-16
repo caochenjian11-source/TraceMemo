@@ -15,7 +15,6 @@ import {
   type ExtensionHostInvocationSource,
   type ExtensionHostPageRequest,
   type ExtensionHostInvokeAction,
-  type ExtensionHostTestSend,
   type ExtensionHostOutboundMessage,
   type ExtensionHostRegisterAction,
   type ExtensionHostRoutingMatch,
@@ -692,11 +691,6 @@ process.on('message', (raw: unknown) => {
     case 'invoke-action':
       void invokeAction(message)
       return
-    case 'test-send':
-      // 旧协议：只有抖音扩展认这个入口。新代码统一走 page-request。
-      if (extensionId !== 'com.example.douyin-sender') return
-      void dispatchTestSend(message)
-      return
     case 'page-request':
       void handlePageRequest(message)
       return
@@ -825,47 +819,6 @@ async function handleRoutingExecute(message: ExtensionHostRoutingExecute): Promi
 function firstRoutingRegistration(): RoutingRegistration | null {
   for (const registration of routingRegistrations.values()) return registration
   return null
-}
-
-async function dispatchTestSend(message: ExtensionHostTestSend): Promise<void> {
-  const handler = (
-    globalThis as typeof globalThis & {
-      __tmTestSend?: (params: Record<string, unknown>) => Promise<unknown>
-    }
-  ).__tmTestSend
-  if (!handler) {
-    post({
-      type: 'test-result',
-      version: EXTENSION_HOST_PROTOCOL_VERSION,
-      requestId: message.requestId,
-      ok: false,
-      error: { code: 'ACTION_FAILED', message: '测试处理器不可用' }
-    })
-    return
-  }
-  try {
-    const result = await invocationStorage.run({ source: 'test', routeContext: null }, () =>
-      handler(message.params)
-    )
-    post({
-      type: 'test-result',
-      version: EXTENSION_HOST_PROTOCOL_VERSION,
-      requestId: message.requestId,
-      ok: true,
-      result
-    })
-  } catch (error) {
-    post({
-      type: 'test-result',
-      version: EXTENSION_HOST_PROTOCOL_VERSION,
-      requestId: message.requestId,
-      ok: false,
-      error: {
-        code: 'ACTION_FAILED',
-        message: error instanceof Error ? error.message : '测试任务失败'
-      }
-    })
-  }
 }
 
 process.on('uncaughtException', (error) => {

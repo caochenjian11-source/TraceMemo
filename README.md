@@ -1,5 +1,7 @@
 # TraceMemo（迹忆）
 
+> 当前分支为客户服务工作台。请先阅读[本地使用说明](./PERSONAL-REVIEW.md)。以下为上游项目介绍，部分菜单与自动化接口已在本分支移除。
+
 <p align="center">
   <img src="./build/icon.png" width="112" alt="TraceMemo Logo" />
 </p>
@@ -48,12 +50,9 @@ TraceMemo（迹忆）原名 **WechatExplorer**。它读取本机微信数据，�
 | --- | --- |
 | [自定义 AI 晨报](./examples/extensions/morning-digest/README.md) | 多群、多时段总结与长图排版。 |
 | [重要消息监控](./examples/extensions/smart-monitor/README.md) | 按规则整理文字、图片和语音中的重要信息。 |
-| [趣味视频机器人](./examples/extensions/video-api-bot/README.md) | 接入用户配置的视频 API。 |
-| [抖音视频搬运](./examples/extensions/douyin-sender/README.md) | 解析分享链接并回传视频。 |
 | [关键词回复机器人](./examples/extensions/keyword-bot/README.md) | 按自定义关键词自动回复。 |
 | [群聊机器人](./examples/extensions/group-chat-bot/README.md) | AI 人设、群聊记忆与多模态回复；公开模板不含完整运行核心。 |
 
-![扩展中心展示六套官方模板](./public/extensions.png)
 
 ## 社区日报模板
 

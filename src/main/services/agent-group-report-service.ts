@@ -1,3 +1,4 @@
+import { applyRole } from '../ai-roles'
 import { randomUUID } from 'crypto'
 import type { Contact, Message } from '../../shared/types'
 import type { GroupDailyReport, GroupReportMetadata } from '../../shared/group-report'
@@ -152,10 +153,10 @@ export async function generateAgentGroupReport(
   const runtime = aiProvider.getRuntimeConfig()
   const sessionId = randomUUID()
   const ai = await aiProvider.chat(
-    [
+    applyRole('report', [
       { role: 'system', content: GROUP_REPORT_SYSTEM_PROMPT },
       { role: 'user', content: input.prompt }
-    ],
+    ]),
     { sessionId, timeoutMs: Math.max(30, Math.min(1800, request.timeoutSeconds || 300)) * 1000 }
   )
   if (!ai.success || !ai.data) {

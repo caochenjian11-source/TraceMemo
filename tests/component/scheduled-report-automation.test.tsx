@@ -10,7 +10,6 @@ import {
 } from '../../src/renderer/src/features/automation/AutomationWorkspace'
 import {
   createDefaultDailyReportRule,
-  createDefaultLeaveNotificationRule,
   createDefaultScheduledReportRule,
   normalizeScheduledReportConfig,
   type AutomationRule
@@ -84,9 +83,11 @@ function installApi(rules: AutomationRule[] = RULES_FIXTURE): Spies {
         updatedAt: Date.now()
       })
     ),
-    updateRule: vi.fn().mockImplementation((id: string, draft: unknown) =>
-      Promise.resolve({ ...(draft as AutomationRule), id, createdAt: 0, updatedAt: 0 })
-    ),
+    updateRule: vi
+      .fn()
+      .mockImplementation((id: string, draft: unknown) =>
+        Promise.resolve({ ...(draft as AutomationRule), id, createdAt: 0, updatedAt: 0 })
+      ),
     deleteRule: vi.fn().mockResolvedValue(true),
     setEnabled: vi.fn().mockImplementation((id: string, enabled: boolean) => {
       const found = rules.find((rule) => rule.id === id)
@@ -113,11 +114,9 @@ function installApi(rules: AutomationRule[] = RULES_FIXTURE): Spies {
         message: 'ready'
       }
     }),
-    listAutomationRules: vi.fn().mockResolvedValue([
-      createDefaultDailyReportRule(Date.now()),
-      createDefaultLeaveNotificationRule(Date.now()),
-      ...rules
-    ]),
+    listAutomationRules: vi
+      .fn()
+      .mockResolvedValue([createDefaultDailyReportRule(Date.now()), ...rules]),
     createAutomationRule: spies.createRule,
     updateAutomationRule: spies.updateRule,
     deleteAutomationRule: spies.deleteRule,
@@ -129,18 +128,6 @@ function installApi(rules: AutomationRule[] = RULES_FIXTURE): Spies {
     ]),
     listAutomationExecutions: vi.fn().mockResolvedValue([]),
     listSendableContacts: vi.fn().mockResolvedValue([]),
-    getGroupExitMonitorState: vi.fn().mockResolvedValue({
-      events: [],
-      enabled: true,
-      running: true,
-      nativeMonitorActive: true,
-      monitoredGroupCount: 2,
-      monitorSelectionConfigured: true,
-      monitoredRoomIds: [],
-      lastReadAt: 0,
-      unreadCount: 0
-    }),
-    onGroupExitMonitorState: vi.fn(() => () => undefined),
     runScheduledReportRule: spies.runScheduled,
     listScheduledReportLegacyExecutions: vi.fn().mockResolvedValue([]),
     getScheduledReportNotificationSettings: vi.fn().mockResolvedValue({ enabled: false }),
@@ -179,13 +166,13 @@ describe('自动化 · 规则类型 Tab（定时日报）', () => {
     installApi()
     renderWorkspace()
 
-    await screen.findByText('退群通知')
+    await screen.findByText('定时日报')
     await userEvent.setup().click(screen.getAllByRole('button', { name: '新建自动化' })[0])
 
     const tabs = Array.from(
       document.querySelectorAll('.automation-rule-type-tabs [role="radio"]')
     ).map((el) => el.textContent?.trim())
-    expect(tabs).toEqual(['@我生成日报', '定时日报', '退群通知'])
+    expect(tabs).toEqual(['@我生成日报', '定时日报'])
   })
 
   it('切到定时日报先给规则列表，不直接进编辑器', async () => {
@@ -214,7 +201,7 @@ describe('自动化 · 规则类型 Tab（定时日报）', () => {
     await user.click(back)
 
     // 回到规则面板（三个类型卡片），本类型的 tab 条随之消失。
-    expect(await screen.findByText('退群通知')).toBeVisible()
+    expect(await screen.findByText('定时日报')).toBeVisible()
     expect(screen.queryByRole('radio', { name: '定时日报' })).toBeNull()
   })
 
@@ -429,12 +416,7 @@ describe('定时日报 · 四选一发送目标', () => {
 
     const group = screen.getByRole('radiogroup', { name: '生成后发送到哪里' })
     const labels = Array.from(group.querySelectorAll('label')).map((el) => el.textContent?.trim())
-    expect(labels).toEqual([
-      '发送到日报来源群',
-      '文件传输助手',
-      '发给自己',
-      '指定好友'
-    ])
+    expect(labels).toEqual(['发送到日报来源群', '文件传输助手', '发给自己', '指定好友'])
     expect(screen.queryByRole('radio', { name: '指定群聊' })).toBeNull()
     expect(screen.getByRole('radio', { name: '文件传输助手' })).toBeChecked()
   })
@@ -462,9 +444,7 @@ describe('定时日报 · 四选一发送目标', () => {
     await user.click(screen.getByRole('radio', { name: '指定好友' }))
     expect(screen.getByPlaceholderText('搜索好友')).toBeVisible()
     // 选了「指定好友」却没选人 → 不允许保存（否则运行期必然失败）。
-    expect(screen.getByTestId('scheduled-save-blocker')).toHaveTextContent(
-      '请选择要发送的指定好友'
-    )
+    expect(screen.getByTestId('scheduled-save-blocker')).toHaveTextContent('请选择要发送的指定好友')
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
   })
 })
@@ -532,9 +512,7 @@ describe('定时日报 · 微信异常通知入口', () => {
     await user.click(await screen.findByRole('button', { name: '+ 新建定时日报' }))
 
     expect(screen.getByRole('heading', { name: '微信异常通知' })).toBeVisible()
-    expect(
-      screen.getByText('需要先连接 Agent Hub 微信机器人，才能接收异常通知。')
-    ).toBeVisible()
+    expect(screen.getByText('需要先连接 Agent Hub 微信机器人，才能接收异常通知。')).toBeVisible()
   })
 })
 

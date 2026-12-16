@@ -30,7 +30,7 @@ export class StickerService {
     this.legacyCacheDir = path.join(documentsDir, 'WechatExplorer', 'Emojis')
   }
 
-  async resolveSticker(cdnUrl?: string, md5?: string): Promise<StickerResult> {
+  async resolveSticker(cdnUrl?: string, md5?: string, localOnly = false): Promise<StickerResult> {
     const normalizedMd5 = this.normalizeMd5(md5)
     let url = String(cdnUrl || '').trim()
 
@@ -46,6 +46,7 @@ export class StickerService {
       if (wechatCached) return { success: true, data: wechatCached }
     }
 
+    if (localOnly) return { success: false, error: '未找到本地表情包' }
     if (!url && normalizedMd5 && this.wcdb4Client) {
       url = this.wcdb4Client.resolveEmoticonCdnUrl(normalizedMd5) || ''
       if (!url) {

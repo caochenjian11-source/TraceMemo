@@ -1,11 +1,8 @@
 import crypto from 'crypto'
-import { existsSync } from 'fs'
-import http, { IncomingMessage, ServerResponse, Server } from 'http'
+import http,{ IncomingMessage,ServerResponse,Server } from 'http'
 import { app } from 'electron'
 import {
-  isReady,
-  listContacts,
-  listContactsAsync,
+  isReady,listContactsAsync,
   listMessagesAsync,
   getGroupSnapshot,
   listRecentChat,
@@ -14,32 +11,19 @@ import {
 } from './services/chat-service'
 import { exportGroupReport } from './group-report-service'
 import { GroupReportExportRequest } from '../shared/group-report'
-import { generateAgentGroupReport } from './services/agent-group-report-service'
-import { scheduledReportService } from './services/scheduled-report-service'
-import { personalWechatCapabilityService } from './services/personal-wechat-capability-service'
 import {
-  ScheduledReportApiError,
-  ScheduledReportApiService,
   type ScheduledReportApiDependencies
 } from './services/scheduled-report-api-service'
-import type {
-  ScheduledReportApiCreateRequest,
-  ScheduledReportApiUpdateRequest
-} from '../shared/scheduled-report-api'
-import { agentHubService } from './services/agent-hub-service'
-import { safeError, safeLog, safeWarn } from './safe-log'
+import { safeError,safeLog,safeWarn } from './safe-log'
 import { apiTokenStore } from './api-token-store'
-import { READER_SKILL_NAME, skillResourceService } from './services/skill-resource-service'
-import { HttpMediaError, readImageMedia, type HttpImageResult } from './http-media-service'
+import { READER_SKILL_NAME,skillResourceService } from './services/skill-resource-service'
+import { HttpMediaError,readImageMedia,type HttpImageResult } from './http-media-service'
 import { LocalQueryApiService } from './services/local-query-api-service'
-import { automationRuleStore, AutomationRulePersistenceError } from './services/automation-rule-store'
+import { automationRuleStore,AutomationRulePersistenceError } from './services/automation-rule-store'
 import { automationExecutionLogService } from './services/automation-execution-log-service'
-import { groupExitMonitorService } from './services/group-exit-monitor-service'
-import { LocalAgentApiError, LocalAgentApiService } from './services/local-agent-api-service'
-import { wechatActionGateway } from './services/wechat-action-gateway'
-import type { WechatActionRequest, WechatActionResult } from '../shared/wechat-action'
+import { LocalAgentApiError,LocalAgentApiService } from './services/local-agent-api-service'
+import type { WechatActionRequest,WechatActionResult } from '../shared/wechat-action'
 import type { PersonalWechatSendCapability } from '../shared/personal-wechat'
-import { WECHAT_SEND_TYPES, type WechatSendType } from '../shared/wechat-send'
 import type { GroupStatsService } from './services/group-stats-service'
 import { encodeMessageRef } from '../shared/local-query-api'
 import type {
@@ -56,7 +40,7 @@ import type {
   MessageGap,
   MessageSubscription
 } from './services/message-event-broker'
-import type { AgentTaskRecord, AgentTaskView } from '../shared/agent-task'
+import type { AgentTaskRecord } from '../shared/agent-task'
 
 export const DEFAULT_HTTP_HOST = '127.0.0.1'
 export const DEFAULT_HTTP_PORT = 6131
@@ -120,12 +104,6 @@ export function setMessageEventBroker(broker: MessageEventBroker | undefined): v
 export interface AgentTaskInspector {
   list(limit: number): AgentTaskRecord[]
   get(id: string): AgentTaskRecord | undefined
-}
-
-let configuredAgentTaskInspector: AgentTaskInspector | undefined
-/** 注入只读任务视图。写入仍由 AgentTaskDispatcher 独占。 */
-export function setAgentTaskInspector(inspector: AgentTaskInspector | undefined): void {
-  configuredAgentTaskInspector = inspector
 }
 
 export function setLocalGroupStatsService(
@@ -586,602 +564,6 @@ const routes: Record<string, RouteHandler> = {
     sendJson(res, result.success ? 200 : 500, result)
   }),
 
-  '/api/v1/agent/group-report': withMethods(['POST'], async ({ req, res, body }) => {
-    if (req.method !== 'POST') return sendError(res, 405, '需要 POST 请求')
-    if (!isReady()) return sendError(res, 503, 'TraceMemo 数据库未初始化')
-    let request: { group?: string; range?: 'today' | 'yesterday' | '7days' }
-    try {
-      request = JSON.parse(typeof body === 'string' ? body : '{}')
-    } catch {
-      return sendError(res, 400, '请求体 JSON 解析失败')
-    }
-    const result = await generateAgentGroupReport({
-      group: request.group || '',
-      range: request.range
-    })
-    sendJson(res, result.success ? 200 : 400, result)
-  }),
-
-  '/api/v1/agent/status': withMethods(['GET'], ({ res }) => {
-    const status = agentHubService.getStatus()
-    sendJson(res, 200, {
-      ok: status.hub === 'online' && status.connector === 'online',
-      hub: status.hub,
-      connector: status.connector,
-      dataApi: status.dataApi,
-      databaseReady: status.databaseReady,
-      accountId: status.accountId
-    })
-  }),
-
-  '/api/v1/agent/send': withMethods(['POST'], async ({ req, res, body }) => {
-    if (req.method !== 'POST') return sendError(res, 405, '需要 POST 请求')
-    let request: { to?: string; text?: string; media_url?: string }
-    try {
-      request = JSON.parse(typeof body === 'string' ? body : '{}')
-    } catch {
-      return sendError(res, 400, '请求体 JSON 解析失败')
-    }
-    const result = await agentHubService.testSend({
-      to: request.to,
-      text: request.text,
-      mediaUrl: request.media_url
-    })
-    sendJson(res, result.success ? 200 : result.status === 'token_expired' ? 401 : 503, result)
-  })
-}
-
-const SCHEDULED_REPORTS_ROUTE = '/api/v1/scheduled-reports'
-const WECHAT_SEND_CAPABILITY_ROUTE = '/api/v1/wechat-personal/send-capability'
-const WECHAT_SEND_ROUTE = '/api/v1/wechat/send'
-
-/**
- * 文本上限必须与 `wechat-action-gateway.ts` 的 `normalizeActionRequest` 一致，
- * 否则本层放过的请求会被网关静默拒绝；在此先拦是为了返回实际长度。
- */
-const WECHAT_SEND_MAX_TEXT_LENGTH = 2_000
-const WECHAT_SEND_MAX_RECIPIENT_LENGTH = 512
-const WECHAT_SEND_MAX_IDEMPOTENCY_KEY_LENGTH = 200
-
-// 白名单真源在 `shared/wechat-send.ts`；这里只做别名，避免第二份清单漂移。
-const WECHAT_SEND_CONTENT_TYPES = WECHAT_SEND_TYPES
-type WechatSendContentType = WechatSendType
-
-interface WechatSendApiDependencies {
-  getCapability: () => Promise<PersonalWechatSendCapability>
-  execute: (request: WechatActionRequest) => Promise<WechatActionResult>
-}
-
-type ParsedWechatSend =
-  | {
-      ok: true
-      recipient: WechatActionRequest['recipient']
-      content: WechatActionRequest['content']
-      idempotencyKey?: string
-    }
-  | { ok: false; status: number; code: string; message: string }
-
-function readSendString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-/**
- * 请求体 → Gateway 动作。
- *
- * 字段在本层先校验：`WechatActionGateway` 对不合格请求只回一个 `INVALID_REQUEST`，
- * 调用方拿不到具体是哪个字段的问题。
- */
-function parseWechatSendPayload(payload: unknown): ParsedWechatSend {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    return { ok: false, status: 400, code: 'INVALID_REQUEST', message: '请求体必须是 JSON 对象' }
-  }
-  const body = payload as Record<string, unknown>
-
-  const to = readSendString(body.to)
-  if (!to) {
-    return {
-      ok: false,
-      status: 400,
-      code: 'INVALID_RECIPIENT',
-      message: '缺少 to：接收者 wxid、群 id 或 filehelper'
-    }
-  }
-  if (to.length > WECHAT_SEND_MAX_RECIPIENT_LENGTH) {
-    return {
-      ok: false,
-      status: 400,
-      code: 'INVALID_RECIPIENT',
-      message: `to 长度 ${to.length} 超过上限 ${WECHAT_SEND_MAX_RECIPIENT_LENGTH} 字符`
-    }
-  }
-  if (body.isGroup !== undefined && typeof body.isGroup !== 'boolean') {
-    return { ok: false, status: 400, code: 'INVALID_REQUEST', message: 'isGroup 必须是布尔值' }
-  }
-
-  const rawType = body.type === undefined ? 'text' : body.type
-  if (
-    typeof rawType !== 'string' ||
-    !WECHAT_SEND_CONTENT_TYPES.includes(rawType as WechatSendContentType)
-  ) {
-    return {
-      ok: false,
-      status: 400,
-      code: 'INVALID_REQUEST',
-      message: `type 必须是 ${WECHAT_SEND_CONTENT_TYPES.join(' / ')} 之一`
-    }
-  }
-  const type = rawType as WechatSendContentType
-
-  const rawKey = body.idempotencyKey
-  if (rawKey !== undefined && typeof rawKey !== 'string') {
-    return {
-      ok: false,
-      status: 400,
-      code: 'INVALID_REQUEST',
-      message: 'idempotencyKey 必须是字符串'
-    }
-  }
-  const idempotencyKey = readSendString(rawKey)
-  if (idempotencyKey.length > WECHAT_SEND_MAX_IDEMPOTENCY_KEY_LENGTH) {
-    return {
-      ok: false,
-      status: 400,
-      code: 'INVALID_REQUEST',
-      message: `idempotencyKey 长度 ${idempotencyKey.length} 超过上限 ${WECHAT_SEND_MAX_IDEMPOTENCY_KEY_LENGTH} 字符`
-    }
-  }
-
-  const recipient: WechatActionRequest['recipient'] = {
-    type: body.isGroup === true || to.endsWith('@chatroom') ? 'group' : 'contact',
-    id: to
-  }
-
-  let content: WechatActionRequest['content']
-  if (type === 'text') {
-    const text = typeof body.text === 'string' ? body.text.trim() : ''
-    if (!text) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'INVALID_REQUEST',
-        message: 'type=text 时 text 不能为空'
-      }
-    }
-    if (text.length > WECHAT_SEND_MAX_TEXT_LENGTH) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'INVALID_REQUEST',
-        message: `text 长度 ${text.length} 超过上限 ${WECHAT_SEND_MAX_TEXT_LENGTH} 字符`
-      }
-    }
-    let at: Record<string, string> | undefined
-    if (body.at !== undefined) {
-      if (!body.at || typeof body.at !== 'object' || Array.isArray(body.at)) {
-        return { ok: false, status: 400, code: 'INVALID_REQUEST', message: 'at 必须是 wxid 到显示名称的对象' }
-      }
-      const entries = Object.entries(body.at as Record<string, unknown>)
-      if (entries.length > 50 || entries.some(([wxid, name]) => !wxid.trim() || typeof name !== 'string')) {
-        return { ok: false, status: 400, code: 'INVALID_REQUEST', message: 'at 最多支持 50 个有效成员' }
-      }
-      if (recipient.type !== 'group') {
-        return { ok: false, status: 400, code: 'INVALID_REQUEST', message: 'at 只能用于群聊' }
-      }
-      at = Object.fromEntries(entries.map(([wxid, name]) => [wxid.trim(), String(name).trim()]))
-    }
-    content = { type: 'text', text, ...(at ? { at } : {}) }
-  } else if (type === 'music') {
-    const title = readSendString(body.title)
-    if (!title) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'INVALID_REQUEST',
-        message: 'type=music 时 title（歌曲名）必填'
-      }
-    }
-    if (title.length > 200) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'INVALID_REQUEST',
-        message: `title 长度 ${title.length} 超过上限 200 字符`
-      }
-    }
-    const rawUrl = readSendString(body.url)
-    const rawDataUrl = readSendString(body.dataurl) || readSendString(body.stream_url)
-    const dataurl = rawDataUrl || rawUrl
-    const shareUrl = rawUrl || dataurl
-    if (!shareUrl) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'INVALID_REQUEST',
-        message: 'type=music 时 url 或 dataurl 至少填写一个有效链接'
-      }
-    }
-    if (!/^https?:\/\//i.test(shareUrl) || (dataurl && !/^https?:\/\//i.test(dataurl))) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'INVALID_REQUEST',
-        message: 'url 与 dataurl 必须以 http:// 或 https:// 开头'
-      }
-    }
-    const lowdataurl = readSendString(body.lowdataurl)
-    const des = readSendString(body.des) || readSendString(body.singer) || readSendString(body.artist)
-    const albumUrl =
-      readSendString(body.album_url) ||
-      readSendString(body.albumUrl) ||
-      readSendString(body.img) ||
-      readSendString(body.cover) ||
-      readSendString(body.thumb_url)
-    const lyric = readSendString(body.lyric)
-    const appid = readSendString(body.appid)
-    content = {
-      type: 'music',
-      title,
-      url: shareUrl,
-      ...(dataurl ? { dataurl } : {}),
-      ...(lowdataurl ? { lowdataurl } : {}),
-      ...(des ? { des } : {}),
-      ...(albumUrl ? { albumUrl } : {}),
-      ...(lyric ? { lyric } : {}),
-      ...(appid ? { appid } : {})
-    }
-  } else {
-    const filePath = readSendString(body.filePath)
-    if (!filePath) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'INVALID_REQUEST',
-        message: `type=${type} 时 filePath 必填，且必须是本机绝对路径（不接受 URL）`
-      }
-    }
-    if (!existsSync(filePath)) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'INVALID_REQUEST',
-        message: `filePath 指向的文件不存在：${filePath}`
-      }
-    }
-    if (type === 'file') {
-      const fileName = readSendString(body.fileName)
-      content = { type: 'file', path: filePath, ...(fileName ? { name: fileName } : {}) }
-    } else {
-      content = { type, path: filePath }
-    }
-  }
-
-  return {
-    ok: true,
-    recipient,
-    content,
-    ...(idempotencyKey ? { idempotencyKey } : {})
-  }
-}
-
-function wechatActionResultStatus(result: WechatActionResult): number {
-  if (result.status === 'sent') return 200
-  switch (result.errorCode) {
-    case 'INVALID_REQUEST':
-    case 'INVALID_RECIPIENT':
-      return 400
-    case 'ACTION_NOT_ALLOWED':
-    case 'POLICY_BLOCKED':
-    case 'RECIPIENT_SCOPE_VIOLATION':
-      return 403
-    case 'SEND_CAPABILITY_UNAVAILABLE':
-    case 'SEND_NOT_READY':
-      return 503
-    default:
-      return 502
-  }
-}
-
-function actionDurationMs(result: WechatActionResult): number {
-  const started = Date.parse(result.startedAt)
-  const finished = Date.parse(result.finishedAt)
-  if (!Number.isFinite(started) || !Number.isFinite(finished)) return 0
-  return Math.max(0, finished - started)
-}
-
-/**
- * 本地个人微信发送：用本机登录的微信账号把消息发给**别人**（好友 / 群 / 文件传输助手）。
- *
- * 与 `/api/v1/agent/send` 的区别是传输通道：这个端点走本机 runtime/hook，
- * 不依赖 Agent Hub 连接器在线，也不消耗机器人身份。
- */
-function createWechatSendRoute(
-  pathname: string,
-  deps: WechatSendApiDependencies
-): RouteHandler | undefined {
-  // 语音发送必须带「当前账号 wxid」：Windows hook 的语音对象需要它。
-  // IPC 路径一直有（index.ts 里的 chat.getSelfAccountInfoAsync），HTTP 路径漏了，
-  // 表现为 type=voice 一律 SEND_FAILED「无法识别当前微信账号 wxid」。
-  // 懒加载，避免 http-server 与 chat-service 形成静态循环依赖。
-  const resolveSelfWxid = async (): Promise<string> => {
-    try {
-      const chat = await import('./services/chat-service')
-      const self = await chat.getSelfAccountInfoAsync()
-      return String(self?.wxid || '').trim()
-    } catch {
-      return ''
-    }
-  }
-  if (pathname !== WECHAT_SEND_ROUTE) return undefined
-
-  return withMethods(['POST'], async ({ res, body }) => {
-    let payload: unknown
-    try {
-      payload = JSON.parse(typeof body === 'string' && body.trim() ? body : '{}')
-    } catch {
-      return sendWechatSendError(res, 400, 'INVALID_REQUEST', '请求体 JSON 解析失败')
-    }
-
-    const parsed = parseWechatSendPayload(payload)
-    if (!parsed.ok) {
-      return sendWechatSendError(res, parsed.status, parsed.code, parsed.message)
-    }
-
-    // 发送能力必须在真正投递前确认：否则失败只能等到 runtime 超时后才知道。
-    let capability: PersonalWechatSendCapability
-    try {
-      capability = await deps.getCapability()
-    } catch (error) {
-      return sendWechatSendError(
-        res,
-        503,
-        'SEND_CAPABILITY_UNAVAILABLE',
-        '个人微信发送能力探测失败',
-        { reason: error instanceof Error ? error.message : String(error) }
-      )
-    }
-    if (!capability.supported) {
-      return sendWechatSendError(
-        res,
-        503,
-        'UNSUPPORTED_PLATFORM',
-        capability.message || '当前平台不支持个人微信发送',
-        { capabilityStatus: capability.status }
-      )
-    }
-    if (!capability.ready) {
-      return sendWechatSendError(
-        res,
-        503,
-        'SEND_CAPABILITY_UNAVAILABLE',
-        capability.message || '个人微信发送能力未就绪',
-        {
-          capabilityStatus: capability.status,
-          ...(capability.error ? { reason: capability.error } : {})
-        }
-      )
-    }
-    const contentType = parsed.content.type
-    if (!capability.capabilities[contentType]) {
-      const label =
-        contentType === 'text'
-          ? '文字'
-          : contentType === 'image'
-            ? '图片'
-            : contentType === 'file'
-              ? '文件'
-              : '语音'
-      return sendWechatSendError(res, 503, 'SEND_NOT_READY', `当前微信发送能力不支持发送${label}`, {
-        capabilityStatus: capability.status,
-        capabilities: capability.capabilities
-      })
-    }
-
-    let result: WechatActionResult
-    try {
-      const fromId = contentType === 'voice' ? await resolveSelfWxid() : ''
-      result = await deps.execute({
-        origin: 'http_api',
-        purpose: `api_${contentType}` as WechatActionRequest['purpose'],
-        triggerType: 'user',
-        recipient: parsed.recipient,
-        content: parsed.content,
-        ...(parsed.idempotencyKey ? { idempotencyKey: parsed.idempotencyKey } : {}),
-        ...(fromId ? { metadata: { fromId } } : {})
-      })
-    } catch (error) {
-      return sendWechatSendError(res, 500, 'INTERNAL_ERROR', '微信发送执行失败', {
-        reason: error instanceof Error ? error.message : String(error)
-      })
-    }
-
-    const status = wechatActionResultStatus(result)
-    sendJson(res, status, {
-      success: result.status === 'sent',
-      status: result.status,
-      actionId: result.actionId,
-      recipient: parsed.recipient,
-      contentType,
-      durationMs: actionDurationMs(result),
-      ...(result.errorCode ? { errorCode: result.errorCode } : {}),
-      ...(result.reason ? { error: result.reason } : {})
-    })
-  })
-}
-
-/**
- * 发送端点的错误响应保持扁平：Agent 读 `errorCode` 就能分支，
- * 不需要再往 `details` 里翻一层（`sendError` 的通用结构会多包一层）。
- */
-function sendWechatSendError(
-  res: ServerResponse,
-  status: number,
-  errorCode: string,
-  message: string,
-  extra?: Record<string, unknown>
-): void {
-  sendJson(res, status, {
-    success: false,
-    errorCode,
-    error: message,
-    ...(extra || {})
-  })
-}
-
-function parseJsonBody(body: unknown): unknown {
-  if (typeof body !== 'string' || !body.trim()) {
-    throw new ScheduledReportApiError(400, 'invalid_request', '请求体不能为空')
-  }
-  try {
-    return JSON.parse(body)
-  } catch {
-    throw new ScheduledReportApiError(400, 'invalid_request', '请求体 JSON 解析失败')
-  }
-}
-
-function sendScheduledError(res: ServerResponse, error: unknown): void {
-  if (error instanceof ScheduledReportApiError) {
-    sendJson(res, error.status, {
-      error: error.code,
-      message: error.message,
-      ...(error.details !== undefined ? { details: error.details } : {})
-    })
-    return
-  }
-  safeError('[HttpServer] scheduled report request failed:', error)
-  sendJson(res, 500, {
-    error: 'internal_error',
-    message: '定时日报 API 执行失败'
-  })
-}
-
-function createScheduledReportApi(options: HttpServerOptions): ScheduledReportApiService {
-  return new ScheduledReportApiService({
-    service: options.scheduledReportService || scheduledReportService,
-    getCapability:
-      options.scheduledReportCapabilityProvider ||
-      (() => personalWechatCapabilityService.getPersonalWechatSendCapability()),
-    listContacts: options.scheduledReportContactsProvider || listContacts,
-    isDatabaseReady: options.scheduledReportDatabaseReadyProvider || isReady,
-    platform: options.scheduledReportPlatform
-  })
-}
-
-function createScheduledReportRoute(
-  pathname: string,
-  api: ScheduledReportApiService
-): RouteHandler | undefined {
-  if (pathname === WECHAT_SEND_CAPABILITY_ROUTE) {
-    return withMethods(['GET'], async ({ req, res }) => {
-      if (req.method !== 'GET') return sendError(res, 405, '需要 GET 请求')
-      try {
-        sendJson(res, 200, { capability: await api.getCapability() })
-      } catch (error) {
-        sendScheduledError(res, error)
-      }
-    })
-  }
-
-  if (pathname === SCHEDULED_REPORTS_ROUTE) {
-    return withMethods(['GET', 'POST'], async ({ req, res, body }) => {
-      try {
-        if (req.method === 'GET') {
-          const tasks = await api.list()
-          sendJson(res, 200, { count: tasks.length, tasks })
-          return
-        }
-        if (req.method !== 'POST') {
-          sendError(res, 405, '需要 GET 或 POST 请求')
-          return
-        }
-        const task = await api.create(parseJsonBody(body) as ScheduledReportApiCreateRequest)
-        sendJson(res, 201, { created: true, task })
-      } catch (error) {
-        sendScheduledError(res, error)
-      }
-    })
-  }
-
-  const retryPrefix = `${SCHEDULED_REPORTS_ROUTE}/executions/`
-  if (pathname.startsWith(retryPrefix)) {
-    const segments = pathname.slice(retryPrefix.length).split('/').filter(Boolean)
-    if (segments.length !== 2 || segments[1] !== 'retry-send') return undefined
-    let executionId: string
-    try {
-      executionId = decodeURIComponent(segments[0])
-    } catch {
-      return undefined
-    }
-    return withMethods(['POST'], async ({ req, res }) => {
-      if (req.method !== 'POST') return sendError(res, 405, '需要 POST 请求')
-      try {
-        const execution = await api.retrySend(executionId)
-        sendJson(res, 200, { success: execution.status !== 'failed', execution })
-      } catch (error) {
-        sendScheduledError(res, error)
-      }
-    })
-  }
-
-  const prefix = `${SCHEDULED_REPORTS_ROUTE}/`
-  if (!pathname.startsWith(prefix)) return undefined
-  const segments = pathname.slice(prefix.length).split('/').filter(Boolean)
-  if (!segments.length || segments.length > 2) return undefined
-  let taskId: string
-  try {
-    taskId = decodeURIComponent(segments[0])
-  } catch {
-    return undefined
-  }
-  const action = segments[1]
-  if (action && !['enable', 'disable', 'run', 'executions'].includes(action)) return undefined
-
-  const methods: HttpMethod[] = !action
-    ? ['GET', 'PATCH', 'DELETE']
-    : action === 'executions'
-      ? ['GET']
-      : ['POST']
-
-  return withMethods(methods, async ({ req, res, body }) => {
-    try {
-      if (!action && req.method === 'GET') {
-        sendJson(res, 200, { task: await api.get(taskId) })
-        return
-      }
-      if (!action && req.method === 'PATCH') {
-        const task = await api.update(
-          taskId,
-          parseJsonBody(body) as ScheduledReportApiUpdateRequest
-        )
-        sendJson(res, 200, { updated: true, task })
-        return
-      }
-      if (!action && req.method === 'DELETE') {
-        sendJson(res, 200, { deleted: true, ...(await api.delete(taskId)) })
-        return
-      }
-      if (action === 'enable' && req.method === 'POST') {
-        sendJson(res, 200, { updated: true, task: await api.setEnabled(taskId, true) })
-        return
-      }
-      if (action === 'disable' && req.method === 'POST') {
-        sendJson(res, 200, { updated: true, task: await api.setEnabled(taskId, false) })
-        return
-      }
-      if (action === 'run' && req.method === 'POST') {
-        const execution = await api.run(taskId)
-        sendJson(res, 200, { success: execution.status !== 'failed', execution })
-        return
-      }
-      if (action === 'executions' && req.method === 'GET') {
-        const executions = await api.executions(taskId)
-        sendJson(res, 200, { count: executions.length, executions })
-        return
-      }
-      sendError(res, 405, '请求方法或定时日报操作不受支持')
-    } catch (error) {
-      sendScheduledError(res, error)
-    }
-  })
 }
 
 const MEDIA_ROUTE_PREFIX = '/api/v1/media/'
@@ -1292,19 +674,12 @@ function createAgentApiService(options: HttpServerOptions): LocalAgentApiService
     automationExecutionLogService,
     listContacts: listContactsAsync,
     isDatabaseReady: isReady,
+    getAgentHubStatus: () => ({ connector: 'disabled' }),
     getVersion: options.appVersionProvider || getApplicationVersion,
-    getPersonalWechatCapability: () =>
-      personalWechatCapabilityService.getPersonalWechatSendCapability(),
-    getAgentHubStatus: () => agentHubService.getStatus(),
-    getGroupExitMonitorState: () => {
-      const state = groupExitMonitorService.getState()
-      return { ...state, monitoredRoomIds: state.monitoredRoomIds || [] }
-    },
-    configureGroupExitMonitor: (configuration) =>
-      groupExitMonitorService.configure(configuration),
-    setGroupExitMonitorRoomIds: (roomIds) => groupExitMonitorService.setMonitoredRoomIds(roomIds),
-    setGroupExitMonitorEnabled: (enabled) => groupExitMonitorService.setEnabled(enabled),
-    listGroupExitMonitorEvents: (query) => groupExitMonitorService.listEvents(query),
+    getPersonalWechatCapability: async () => ({
+      supported:false, ready:false, status:'error' as const,
+      capabilities:{text:false,image:false,voice:false}
+    }),
     ...(groupStats ? { getGroupMemberStats: (query) => groupStats.getMemberStats(query) } : {})
   })
 }
@@ -1335,17 +710,6 @@ async function handleAgentApi<T>(
   }
 }
 
-function parseAgentJson(body: unknown): unknown {
-  if (typeof body !== 'string' || !body.trim()) {
-    throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', '请求体不能为空')
-  }
-  try {
-    return JSON.parse(body)
-  } catch {
-    throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', '请求体 JSON 格式无效')
-  }
-}
-
 function createAgentApiRoute(
   pathname: string,
   api: LocalAgentApiService
@@ -1353,33 +717,15 @@ function createAgentApiRoute(
   if (pathname === '/api/v1/capabilities') {
     return withMethods(['GET'], ({ res }) =>
       void handleAgentApi(res, () => api.getCapabilities(), (capabilities) =>
-        sendJson(res, 200, capabilities)
+        sendJson(res, 200, {
+          ...capabilities,
+          automations: { supported: false, available: false, ruleTypes: [], operations: [] },
+          wechat: { personal: { supported:false, available:false }, ilink: { supported:false, available:false } }
+        })
       )
     )
   }
 
-  const groupExitMonitorPath = '/api/v1/monitors/group-exits'
-  if (pathname === groupExitMonitorPath) {
-    return withMethods(['GET', 'PATCH'], async ({ req, res, body }) => {
-      if (req.method === 'GET') {
-        await handleAgentApi(res, () => api.getGroupExitMonitorState(), (state) =>
-          sendJson(res, 200, state)
-        )
-        return
-      }
-      await handleAgentApi(res, () => api.updateGroupExitMonitor(parseAgentJson(body)), (state) =>
-        sendJson(res, 200, state)
-      )
-    })
-  }
-
-  if (pathname === `${groupExitMonitorPath}/events`) {
-    return withMethods(['GET'], ({ res, url }) =>
-      void handleAgentApi(res, () => api.listGroupExitMonitorEvents(url.searchParams), (result) =>
-        sendJson(res, 200, result)
-      )
-    )
-  }
 
   const groupStatsPrefix = '/api/v1/groups/'
   if (pathname.startsWith(groupStatsPrefix)) {
@@ -1401,87 +747,10 @@ function createAgentApiRoute(
     }
   }
 
-  const automationCollection = '/api/v1/automations'
-  if (pathname === automationCollection) {
-    return withMethods(['GET', 'POST'], async ({ req, res, url, body }) => {
-      if (req.method === 'GET') {
-        await handleAgentApi(
-          res,
-          () => api.listAutomations({
-            type: url.searchParams.get('type'),
-            enabled: url.searchParams.get('enabled')
-          }),
-          (rules) => sendJson(res, 200, { count: rules.length, rules })
-        )
-        return
-      }
-      await handleAgentApi(res, () => api.createAutomation(parseAgentJson(body)), (rule) =>
-        sendJson(res, 201, { created: true, rule })
-      )
-    })
-  }
-
-  if (pathname === `${automationCollection}/validate`) {
-    return withMethods(['POST'], async ({ res, body }) => {
-      await handleAgentApi(res, () => api.validateAutomation(parseAgentJson(body)), (result) =>
-        sendJson(res, 200, result)
-      )
-    })
-  }
-
-  if (pathname === `${automationCollection}/executions`) {
-    return withMethods(['GET'], ({ res, url }) =>
-      void handleAgentApi(res, () => api.listExecutions(url.searchParams), (result) =>
-        sendJson(res, 200, result)
-      )
-    )
-  }
-
-  const prefix = `${automationCollection}/`
-  if (!pathname.startsWith(prefix)) return undefined
-  const segments = pathname.slice(prefix.length).split('/').filter(Boolean)
-  if (segments.length < 1 || segments.length > 2) return undefined
-  let id: string
-  try {
-    id = decodeURIComponent(segments[0])
-  } catch {
-    return undefined
-  }
-  if (!id || id.includes('/') || id.includes('\\')) return undefined
-  const action = segments[1]
-  if (action && action !== 'enable' && action !== 'disable') return undefined
-
-  if (action) {
-    return withMethods(['POST'], ({ res }) =>
-      void handleAgentApi(res, () => api.setAutomationEnabled(id, action === 'enable'), (rule) =>
-        sendJson(res, 200, { updated: true, rule })
-      )
-    )
-  }
-
-  return withMethods(['GET', 'PATCH', 'DELETE'], async ({ req, res, body }) => {
-    if (req.method === 'GET') {
-      await handleAgentApi(res, () => api.getAutomation(id), (rule) =>
-        sendJson(res, 200, { rule })
-      )
-      return
-    }
-    if (req.method === 'PATCH') {
-      await handleAgentApi(
-        res,
-        () => api.updateAutomation(id, parseAgentJson(body)),
-        (rule) => sendJson(res, 200, { updated: true, rule })
-      )
-      return
-    }
-    await handleAgentApi(res, () => api.deleteAutomation(id), (result) =>
-      sendJson(res, 200, { deleted: true, ...result })
-    )
-  })
+  return undefined
 }
 
 const MESSAGE_EVENTS_ROUTE = '/api/v1/events/messages'
-const AGENT_TASKS_ROUTE = '/api/v1/agent-tasks'
 const DEFAULT_MESSAGE_EVENTS_HEARTBEAT_MS = 15_000
 const MESSAGE_EVENTS_MAX_FILTERS = 20
 
@@ -1686,61 +955,6 @@ function createMessageEventsRoute(
 }
 
 /** 记录 → 对外视图。`triggerKey` 属于内部幂等键，不对外暴露。 */
-function toAgentTaskView(record: AgentTaskRecord): AgentTaskView {
-  return {
-    id: record.id,
-    provider: record.provider,
-    conversationId: record.conversationId,
-    status: record.status,
-    prompt: record.prompt,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-    ...(record.submittedAt !== undefined ? { submittedAt: record.submittedAt } : {}),
-    ...(record.completedAt !== undefined ? { completedAt: record.completedAt } : {}),
-    ...(record.externalMessageId ? { externalMessageId: record.externalMessageId } : {}),
-    ...(record.errorKind ? { errorKind: record.errorKind } : {}),
-    ...(record.errorMessage ? { errorMessage: record.errorMessage } : {}),
-    replies: record.replies
-  }
-}
-
-function createAgentTaskRoute(
-  pathname: string,
-  inspectorProvider: () => AgentTaskInspector | undefined
-): RouteHandler | undefined {
-  if (pathname === AGENT_TASKS_ROUTE) {
-    return withMethods(['GET'], ({ res, url }) => {
-      const inspector = inspectorProvider()
-      if (!inspector) return sendError(res, 503, '任务服务尚未就绪')
-      const requested = Number(url.searchParams.get('limit') ?? '20')
-      const limit = Number.isFinite(requested)
-        ? Math.max(1, Math.min(Math.floor(requested), 100))
-        : 20
-      const tasks = inspector.list(limit).map(toAgentTaskView)
-      sendJson(res, 200, { count: tasks.length, tasks })
-    })
-  }
-
-  const prefix = `${AGENT_TASKS_ROUTE}/`
-  if (!pathname.startsWith(prefix)) return undefined
-  const rawId = pathname.slice(prefix.length)
-  if (!rawId || rawId.includes('/')) return undefined
-
-  return withMethods(['GET'], ({ res }) => {
-    const inspector = inspectorProvider()
-    if (!inspector) return sendError(res, 503, '任务服务尚未就绪')
-    let id: string
-    try {
-      id = decodeURIComponent(rawId)
-    } catch {
-      return sendError(res, 400, '任务 ID 无效')
-    }
-    const task = inspector.get(id)
-    if (!task) return sendError(res, 404, '任务不存在')
-    sendJson(res, 200, { task: toAgentTaskView(task) })
-  })
-}
-
 function requestIdFor(req: IncomingMessage): string {
   const incoming = req.headers['x-request-id']
   return typeof incoming === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(incoming)
@@ -1750,8 +964,6 @@ function requestIdFor(req: IncomingMessage): string {
 
 function isAgentApiPath(pathname: string): boolean {
   return pathname === '/api/v1/capabilities' ||
-    pathname === '/api/v1/monitors/group-exits' ||
-    pathname.startsWith('/api/v1/monitors/group-exits/') ||
     pathname.startsWith('/api/v1/groups/') ||
     pathname === '/api/v1/automations' ||
     pathname.startsWith('/api/v1/automations/')
@@ -1764,15 +976,8 @@ export function startHttpServer(
 ): Promise<HttpServerHandle> {
   const tokenProvider = options.tokenProvider || (() => apiTokenStore.getTokenForAuthentication())
   const mediaProvider = options.mediaProvider || readImageMedia
-  const scheduledReportApi = createScheduledReportApi(options)
   const queryApi = options.queryApiService || configuredQueryApiService || new LocalQueryApiService()
   const agentApi = createAgentApiService(options)
-  const wechatSendApi: WechatSendApiDependencies = {
-    getCapability:
-      options.wechatSendCapabilityProvider ||
-      (() => personalWechatCapabilityService.getPersonalWechatSendCapability()),
-    execute: options.wechatSendExecutor || ((request) => wechatActionGateway.execute(request))
-  }
   const messageEventBroker = options.messageEventBroker
     ? () => options.messageEventBroker
     : () => configuredMessageEventBroker
@@ -1801,8 +1006,6 @@ export function startHttpServer(
         const handler =
           routes[url.pathname] ||
           createAgentApiRoute(url.pathname, agentApi) ||
-          createWechatSendRoute(url.pathname, wechatSendApi) ||
-          createScheduledReportRoute(url.pathname, scheduledReportApi) ||
           createMessageEventsRoute(
             url.pathname,
             messageEventBroker,
@@ -1812,7 +1015,6 @@ export function startHttpServer(
             },
             messageEventsHeartbeatMs
           ) ||
-          createAgentTaskRoute(url.pathname, () => configuredAgentTaskInspector) ||
           (url.pathname.startsWith(QUERY_ROUTE_PREFIX)
             ? createQueryRoute(url.pathname, queryApi)
             : undefined) ||

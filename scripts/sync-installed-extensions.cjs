@@ -44,7 +44,7 @@ const IGNORED_FILES = new Set(['.DS_Store', 'Thumbs.db'])
 const IGNORED_EXTENSIONS = new Set(['.pyc', '.log'])
 const TEMPLATE_IGNORED_DIRECTORIES = new Set(['tests', 'coverage'])
 const TEMPLATE_IGNORED_EXTENSIONS = new Set(['.pyc', '.log', '.env', '.local'])
-const TEMPLATE_IGNORED_PATHS = new Set(['scripts/douyin.py', 'lib/bot-engine.js'])
+const TEMPLATE_IGNORED_PATHS = new Set(['scripts/parser.py', 'lib/bot-engine.js'])
 
 function parseArgs(argv) {
   const options = { all: false, force: false, dryRun: false, ids: [], userData: '' }

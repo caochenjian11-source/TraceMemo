@@ -11,7 +11,6 @@ import { WechatActionGateway } from '../../src/main/services/wechat-action-gatew
 import { reconcileMsgInsertRules } from '../../src/main/services/msg-insert-switch-service'
 import { AutomationService } from '../../src/main/services/automation-service'
 import { personalWechatSendService } from '../../src/main/services/personal-wechat-send-service'
-import { wechatLocalExitNoticeService } from '../../src/main/services/wechat-local-exit-notice-service'
 
 /**
  * 只读闸门的有效性：不是「复制了 profile」，而是真实写入入口被短路。
@@ -71,7 +70,6 @@ describe('只读模式下的写入入口', () => {
     process.env[READ_ONLY_ENV] = '1'
     const result = await reconcileMsgInsertRules({
       client: {} as never,
-      monitoredRoomIds: [],
       myWxid: 'wxid_fixture',
       databaseKey: 'key_fixture'
     })
@@ -106,9 +104,10 @@ describe('只读模式下的写入入口', () => {
     })
     expect(listRules).not.toHaveBeenCalled()
 
-    await expect(
-      service.executeScheduledRule('rule-1', { trigger: 'schedule' })
-    ).resolves.toEqual({ executed: false, reason: 'read_only' })
+    await expect(service.executeScheduledRule('rule-1', { trigger: 'schedule' })).resolves.toEqual({
+      executed: false,
+      reason: 'read_only'
+    })
   })
 
   it('个人发送服务直连入口（语音 IPC 旁路）同样 blocked', async () => {
@@ -127,18 +126,5 @@ describe('只读模式下的写入入口', () => {
     expect(result.success).toBe(false)
     expect(result.error).toContain('只读测试模式')
     statusSpy.mockRestore()
-  })
-
-  it('退群本地提示不写微信库', async () => {
-    process.env[READ_ONLY_ENV] = '1'
-    const result = await wechatLocalExitNoticeService.handleExitEvent({
-      eventId: 'fixture-event',
-      conversationId: 'fixture@chatroom',
-      memberWxid: 'wxid_fixture',
-      memberName: '测试成员',
-      occurredAt: 1_800_000_000
-    } as never)
-
-    expect(result).toMatchObject({ outcome: 'disabled', code: 'READ_ONLY_MODE' })
   })
 })

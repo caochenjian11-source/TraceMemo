@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge,ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type {
   GroupReportExportRequest,
@@ -14,19 +14,8 @@ import type {
   SaveGeneratedReportRequest,
   UpdateGeneratedReportTemplateRequest
 } from '../shared/report-history'
-import type { MacLicenseStatus } from '../shared/personal-wechat-mac-license'
 import type {
-  MacWechatResidualCleanupResult,
-  MacWechatResidualProcess,
-  MacWechatRuntimeSnapshot,
-  MacWechatSendRuntimeAvailabilityResult
-} from '../shared/personal-wechat-mac-runtime'
-import type {
-  AIChatRequestOptions,
-  AiSearchExternalAuthorizationRequest,
-  AiSearchExternalAuthorizationResult,
-  AiSearchProviderStatus,
-  AIProviderConfig,
+  AIChatRequestOptions,AIProviderConfig,
   AIVisionTestRequest,
   LegacyAIConfig
 } from '../shared/ai-provider'
@@ -37,66 +26,27 @@ import type {
   ImageCandidateQuery,
   ImageInsight
 } from '../shared/image-insight'
-import type { SystemOcrCapability, SystemOcrRequest, SystemOcrResult } from '../shared/system-ocr'
+import type { SystemOcrCapability,SystemOcrRequest,SystemOcrResult } from '../shared/system-ocr'
 import type {
   ImageTextIndexCountResult,
   ImageTextIndexRepairResult,
   ImageTextIndexStartOptions,
   ImageTextIndexStatus
 } from '../shared/image-text-index'
-import type { AgentHubLogEntry, AgentHubStatus } from '../shared/agent-hub'
-import type {
-  AgentHubConversationMessage,
-  AgentHubConversationSummary
-} from '../shared/agent-hub-conversation'
-import type {
-  PersonalWechatGeneratedTtsVoiceRequest,
-  PersonalWechatGeneratedTtsVoiceResult,
-  PersonalWechatSendRequest,
-  PersonalWechatSendResult,
-  PersonalWechatSenderStatus,
-  PersonalWechatVoiceDiagnostic
-} from '../shared/personal-wechat'
 import type { PersonalWechatSendCapability } from '../shared/personal-wechat'
-import type {
-  ScheduledReportExecution,
-  ScheduledReportNotification,
-  ScheduledReportNotificationCapability,
-  ScheduledReportNotificationSettings,
-  ScheduledReportNotificationSettingsResult,
-  ScheduledReportResult
-} from '../shared/scheduled-report'
-import type {
-  PersonalWechatVoiceEncodingEnvironment,
-  PersonalWechatVoiceEncodingEnvironmentResult
-} from '../shared/personal-wechat-voice-runtime'
 import type { AppLogEntry } from '../shared/app-log'
-import type { AppUpdateState } from '../shared/app-update'
-import type { GroupExitMonitorEvent, GroupExitMonitorState } from '../shared/group-exit-monitor'
-import type {
-  AutomationExecution,
-  AutomationRule,
-  AutomationRuleDraft,
-  AutomationStatusSummary,
-  ScheduledRuleRunOutcome
-} from '../shared/automation'
-import type { GroupMemberStatsQuery, GroupMemberStatsResult } from '../shared/group-stats'
+import type { GroupMemberStatsQuery,GroupMemberStatsResult } from '../shared/group-stats'
 import type { ActionLogEntry } from '../shared/action-log'
-import type {
-  MsgInsertApplyResult,
-  MsgInsertSwitchName,
-  MsgInsertSwitchesSnapshot
-} from '../shared/msg-insert-switch'
-import type { CacheClearScope, CacheSummary } from '../shared/cache'
+import type { CacheClearScope,CacheSummary } from '../shared/cache'
 import type {
   IndexStorageActionResult,
   IndexStoragePrepareOutcome,
   IndexStorageSelectDirectoryResult,
   IndexStorageSummary
 } from '../shared/index-storage'
-import type { ExportRequest, ExportJobProgress } from '../shared/export'
-import type { ImageDecoderSelectionResult, ImageDecoderStatus } from '../shared/image-decryption'
-import type { ImageDebugInfoRequest, ImageDebugInfoResult } from '../shared/image-debug-info'
+import type { ExportRequest,ExportJobProgress } from '../shared/export'
+import type { ImageDecoderSelectionResult,ImageDecoderStatus } from '../shared/image-decryption'
+import type { ImageDebugInfoRequest,ImageDebugInfoResult } from '../shared/image-debug-info'
 import type {
   AutoDownloadOriginalImageScope,
   AutoDownloadOriginalImageStatus,
@@ -124,18 +74,6 @@ import type {
   VoiceTranscriptSnapshot
 } from '../shared/voice-recognition'
 import type {
-  AiSearchCancelResult,
-  AiSearchPipelineRequest,
-  AiSearchPipelineResult,
-  AiSearchProgressEvent
-} from '../shared/ai-search'
-import type {
-  AskWechatConfig,
-  AskWechatQueryRequest,
-  AskWechatQueryResult,
-  QueryAgentProgressEvent
-} from '../shared/query-agent'
-import type {
   KnowledgeIndexScope,
   KnowledgeRuntimeStatus,
   KnowledgeSearchIpcRequest,
@@ -149,11 +87,6 @@ import type {
   PublishWechatShareCardRequest,
   WechatShareServiceConfig
 } from '../shared/wechat-share-card'
-import type {
-  ListTextToSpeechVoicesRequest,
-  SaveTextToSpeechSettingsRequest,
-  SynthesizeTextToSpeechRequest
-} from '../shared/text-to-speech'
 import type { ExtensionChangedEvent } from '../shared/extensions/ipc'
 import type {
   ExtensionInstallResult,
@@ -164,9 +97,7 @@ import type {
   ExtensionPageDescriptor,
   ExtensionPageRequest,
   ExtensionPageResponse,
-  ExtensionActionInfo,
-  ExtensionProjectResult,
-  ExtensionSystemHealth,
+  ExtensionActionInfo,ExtensionSystemHealth,
   InstalledExtension,
   PinnedExtensionNavItem
 } from '../shared/extensions/types'
@@ -183,22 +114,6 @@ const api = {
   writeAppLog: (entry: AppLogEntry) => ipcRenderer.invoke('app-log:write', entry),
   getAppLogPath: () => ipcRenderer.invoke('app-log:getPath'),
   revealAppLog: () => ipcRenderer.invoke('app-log:reveal'),
-  getAppUpdateState: (): Promise<AppUpdateState> => ipcRenderer.invoke('app-update:getState'),
-  checkAppUpdate: () => ipcRenderer.invoke('app-update:check'),
-  downloadAppUpdate: () => ipcRenderer.invoke('app-update:download'),
-  installAppUpdate: () => ipcRenderer.invoke('app-update:install'),
-  openAppUpdateDownloadPage: () => ipcRenderer.invoke('app-update:openDownloadPage'),
-  getIgnoredUpdateVersion: (): Promise<string> =>
-    ipcRenderer.invoke('app-update:getIgnoredVersion'),
-  /** 传 `null` 清除忽略记录并恢复启动提示；返回写入后的值（非法版本会被收敛成空串）。 */
-  setIgnoredUpdateVersion: (version: string | null): Promise<string> =>
-    ipcRenderer.invoke('app-update:setIgnoredVersion', version),
-  onAppUpdateState: (callback: (state: AppUpdateState) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, state: AppUpdateState): void =>
-      callback(state)
-    ipcRenderer.on('app-update:state', listener)
-    return () => ipcRenderer.removeListener('app-update:state', listener)
-  },
   getCacheSummary: (): Promise<CacheSummary> => ipcRenderer.invoke('cache:getSummary'),
   clearCache: (scope: CacheClearScope): Promise<CacheSummary> =>
     ipcRenderer.invoke('cache:clear', scope),
@@ -257,91 +172,11 @@ const api = {
   getGroupSnapshot: (userMd5: string) => ipcRenderer.invoke('db:getGroupSnapshot', userMd5),
   getGroupMemberStats: (request: GroupMemberStatsQuery): Promise<GroupMemberStatsResult> =>
     ipcRenderer.invoke('group-stats:getMemberStats', request),
-  getGroupExitMonitorState: (): Promise<GroupExitMonitorState> =>
-    ipcRenderer.invoke('group-exit-monitor:getState'),
-  listGroupExitMonitorEvents: (query?: {
-    roomId?: string
-    sinceMs?: number
-    untilMs?: number
-    limit?: number
-  }): Promise<GroupExitMonitorEvent[]> =>
-    ipcRenderer.invoke('group-exit-monitor:listEvents', query),
-  setGroupExitMonitorEnabled: (enabled: boolean): Promise<GroupExitMonitorState> =>
-    ipcRenderer.invoke('group-exit-monitor:setEnabled', enabled),
-  /** 保存**监控范围**。通知配置已迁到自动化规则，这里不再有第二个参数。 */
-  setGroupExitMonitorGroups: (roomIds: string[]): Promise<GroupExitMonitorState> =>
-    ipcRenderer.invoke('group-exit-monitor:setGroups', roomIds),
-  checkGroupExitMonitorNow: (): Promise<GroupExitMonitorState> =>
-    ipcRenderer.invoke('group-exit-monitor:checkNow'),
-  clearGroupExitMonitorEvents: (): Promise<GroupExitMonitorState> =>
-    ipcRenderer.invoke('group-exit-monitor:clearEvents'),
-  markGroupExitMonitorRead: (readAt?: number): Promise<GroupExitMonitorState> =>
-    ipcRenderer.invoke('group-exit-monitor:markRead', readAt),
   listWechatActionLogs: (): Promise<ActionLogEntry[]> =>
     ipcRenderer.invoke('wechat-action-log:list'),
-  // ---- Automation v1（@我生成日报）。命名与既有扁平风格一致。 ----
-  getAutomationStatus: (): Promise<AutomationStatusSummary> =>
-    ipcRenderer.invoke('automation:getStatus'),
-  listAutomationRules: (): Promise<AutomationRule[]> => ipcRenderer.invoke('automation:listRules'),
-  createAutomationRule: (draft: AutomationRuleDraft): Promise<AutomationRule> =>
-    ipcRenderer.invoke('automation:createRule', draft),
-  updateAutomationRule: (id: string, draft: AutomationRuleDraft): Promise<AutomationRule | null> =>
-    ipcRenderer.invoke('automation:updateRule', { id, draft }),
-  deleteAutomationRule: (id: string): Promise<boolean> =>
-    ipcRenderer.invoke('automation:deleteRule', id),
-  setAutomationRuleEnabled: (id: string, enabled: boolean): Promise<AutomationRule | null> =>
-    ipcRenderer.invoke('automation:setRuleEnabled', { id, enabled }),
-  listAutomationExecutions: (query?: { limit?: number }): Promise<AutomationExecution[]> =>
-    ipcRenderer.invoke('automation:listExecutions', query),
-  clearAutomationExecutions: (): Promise<boolean> =>
-    ipcRenderer.invoke('automation:clearExecutions'),
-  /** 「在哪些聊天生效」的可选项。`id` 为 `xxx@chatroom`，与规则内 conversationIds 同口径。 */
-  listAutomationGroups: (): Promise<Array<{ id: string; name: string }>> =>
-    ipcRenderer.invoke('automation:listGroups'),
-  /**
-   * 保存「退群通知」规则（singleton upsert，id 由 main 侧固定，渲染层不拼 id）。
-   */
-  saveLeaveNotificationRule: (draft: AutomationRuleDraft): Promise<AutomationRule> =>
-    ipcRenderer.invoke('automation:saveLeaveNotificationRule', draft),
-  /**
-   * 「指定好友」的可选项。已在 main 侧过滤掉群聊 / 公众号 / 文件传输助手 / 自己。
-   */
-  listSendableContacts: (): Promise<Array<{ id: string; name: string }>> =>
-    ipcRenderer.invoke('automation:listSendableContacts'),
-  /**
-   * 微信消息插入开关 —— 读取当前状态。
-   *
-   * 返回的是**逐目标会话**的状态：desiredEnabled（开关值）与 effectiveEnabled
-   * （真的会生效）是两个概念，界面不能只看前者。数据库未连接时 `success=false`。
-   */
-  getMsgInsertSwitches: (): Promise<MsgInsertSwitchesSnapshot> =>
-    ipcRenderer.invoke('automation:getMsgInsertSwitches'),
-  /** 运行期刷新：允许在消息分片集合变化时补一次规则，再返回最新状态。 */
-  refreshMsgInsertSwitches: (): Promise<MsgInsertSwitchesSnapshot> =>
-    ipcRenderer.invoke('automation:refreshMsgInsertSwitches'),
-  /**
-   * 微信消息插入开关 —— 打开 / 关闭。
-   *
-   * 开的时候会先把目标会话的规则补齐、确认 ready 才写开关值；写不进本进程，
-   * 由一次性 helper 子进程完成。失败不伪装成功：`status.failedShards > 0`
-   * 表示真的有分片写失败，`status.readyTargetRooms < status.totalTargetRooms`
-   * 表示只是规则没装齐。
-   */
-  setMsgInsertSwitch: (
-    name: MsgInsertSwitchName,
-    enabled: boolean
-  ): Promise<MsgInsertApplyResult> =>
-    ipcRenderer.invoke('automation:setMsgInsertSwitch', { name, enabled }),
   listExtensions: (): Promise<InstalledExtension[]> => ipcRenderer.invoke('extension:list'),
   getExtension: (extensionId: string): Promise<InstalledExtension | null> =>
     ipcRenderer.invoke('extension:get', extensionId),
-  pickExtensionDirectory: (): Promise<string | null> =>
-    ipcRenderer.invoke('extension:pickDirectory'),
-  pickExtensionPackage: (): Promise<string | null> => ipcRenderer.invoke('extension:pickPackage'),
-  installExtensionFromDirectory: (directory: string): Promise<ExtensionInstallResult> =>
-    ipcRenderer.invoke('extension:installDirectory', directory),
-  installExtensionFromPackage: (packagePath: string): Promise<ExtensionInstallResult> =>
-    ipcRenderer.invoke('extension:installPackage', packagePath),
   setExtensionEnabled: (extensionId: string, enabled: boolean): Promise<ExtensionOperationResult> =>
     ipcRenderer.invoke('extension:setEnabled', { id: extensionId, enabled }),
   getExtensionHealth: (): Promise<ExtensionSystemHealth> => ipcRenderer.invoke('extension:health'),
@@ -369,38 +204,8 @@ const api = {
     ipcRenderer.invoke('extension:adoptInstalledCode', extensionId),
   rollbackExtensionUpgrade: (extensionId: string): Promise<ExtensionOperationResult> =>
     ipcRenderer.invoke('extension:rollbackUpgrade', extensionId),
-  pickExtensionProjectDirectory: (): Promise<string | null> =>
-    ipcRenderer.invoke('extension:pickProjectDirectory'),
-  linkExtensionDevelopment: (directory: string): Promise<ExtensionInstallResult> =>
-    ipcRenderer.invoke('extension:linkDevelopment', directory),
-  reloadExtensionDevelopment: (extensionId: string): Promise<ExtensionOperationResult> =>
-    ipcRenderer.invoke('extension:reloadDevelopment', extensionId),
-  unlinkExtensionDevelopment: (
-    extensionId: string,
-    keepData = true
-  ): Promise<ExtensionOperationResult> =>
-    ipcRenderer.invoke('extension:unlinkDevelopment', { id: extensionId, keepData }),
-  convertExtensionDevelopment: (extensionId: string): Promise<ExtensionOperationResult> =>
-    ipcRenderer.invoke('extension:convertDevelopment', extensionId),
-  createExtensionProject: (input: {
-    templateId: string
-    targetDirectory: string
-    extensionId: string
-    name?: string
-  }): Promise<ExtensionProjectResult> =>
-    ipcRenderer.invoke('extension:createProjectFromTemplate', input),
   listExtensionActions: (): Promise<ExtensionActionInfo[]> =>
     ipcRenderer.invoke('extension:actions'),
-  openExtensionDevelopmentSource: (extensionId: string): Promise<ExtensionOperationResult> =>
-    ipcRenderer.invoke('extension:openDevelopmentSource', extensionId),
-  exportExtensionAsProject: (
-    extensionId: string,
-    targetDirectory: string
-  ): Promise<ExtensionProjectResult> =>
-    ipcRenderer.invoke('extension:exportInstalledAsProject', {
-      id: extensionId,
-      targetDirectory
-    }),
   uninstallExtension: (extensionId: string, keepData = true): Promise<ExtensionOperationResult> =>
     ipcRenderer.invoke('extension:uninstall', { id: extensionId, keepData }),
   getExtensionLogs: (extensionId: string, limit?: number): Promise<ExtensionLogEntry[]> =>
@@ -466,44 +271,9 @@ const api = {
     ipcRenderer.on('extension:changed', listener)
     return () => ipcRenderer.removeListener('extension:changed', listener)
   },
-  onGroupExitMonitorState: (callback: (state: GroupExitMonitorState) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, state: GroupExitMonitorState): void =>
-      callback(state)
-    ipcRenderer.on('group-exit-monitor:state', listener)
-    return () => ipcRenderer.removeListener('group-exit-monitor:state', listener)
-  },
   search: (keyword: string) => ipcRenderer.invoke('db:search', keyword),
   searchKnowledge: (request: KnowledgeSearchIpcRequest): Promise<KnowledgeSearchIpcResult> =>
     ipcRenderer.invoke('knowledge:search', request),
-  runAiSearch: (request: AiSearchPipelineRequest): Promise<AiSearchPipelineResult> =>
-    ipcRenderer.invoke('ai-search:run', request),
-  cancelAiSearch: (requestId: string): Promise<AiSearchCancelResult> =>
-    ipcRenderer.invoke('ai-search:cancel', requestId),
-  onAiSearchProgress: (callback: (progress: AiSearchProgressEvent) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, progress: AiSearchProgressEvent): void =>
-      callback(progress)
-    ipcRenderer.on('ai-search:progress', listener)
-    return () => ipcRenderer.removeListener('ai-search:progress', listener)
-  },
-  getAskWechatConfig: (): Promise<AskWechatConfig> => ipcRenderer.invoke('ask-wechat:getConfig'),
-  runAskWechatQuery: (request: AskWechatQueryRequest): Promise<AskWechatQueryResult> =>
-    ipcRenderer.invoke('ask-wechat:query', request),
-  /**
-   * 订阅「问问微信」的真实进度事件。
-   *
-   * 事件带 requestId：UI 必须只认自己那一次请求，否则用户连问两次时阶段文案会串台。
-   */
-  onAskWechatProgress: (callback: (requestId: string, event: QueryAgentProgressEvent) => void) => {
-    const listener = (
-      _event: Electron.IpcRendererEvent,
-      requestId: string,
-      progress: QueryAgentProgressEvent
-    ): void => callback(requestId, progress)
-    ipcRenderer.on('ask-wechat:progress', listener)
-    return () => ipcRenderer.removeListener('ask-wechat:progress', listener)
-  },
-  forgetAskWechatConversation: (): Promise<void> =>
-    ipcRenderer.invoke('ask-wechat:forgetConversation'),
   getKnowledgeStatus: (): Promise<KnowledgeRuntimeStatus> =>
     ipcRenderer.invoke('knowledge:getStatus'),
   startKnowledgeIndex: (): Promise<KnowledgeRuntimeStatus> =>
@@ -539,17 +309,13 @@ const api = {
     ipcRenderer.on('knowledge:conversationCounts', listener)
     return () => ipcRenderer.removeListener('knowledge:conversationCounts', listener)
   },
+  aiRoles: (input?: import('../shared/ai-roles').RoleConfig) => ipcRenderer.invoke('review:roles', input),
+  analyzeComplaint: (text: string) => ipcRenderer.invoke('review:analyze', text),
   aiChat: (messages: { role: string; content: string }[], options?: AIChatRequestOptions) =>
     ipcRenderer.invoke('ai:chat', messages, options),
   listAIProviders: () => ipcRenderer.invoke('ai:listProviders'),
   getAIRuntimeConfig: () => ipcRenderer.invoke('ai:getRuntimeConfig'),
   getAIVisionRuntimeConfig: () => ipcRenderer.invoke('ai:getVisionRuntimeConfig'),
-  getAiSearchProviderStatus: (): Promise<AiSearchProviderStatus> =>
-    ipcRenderer.invoke('ai-search:getProviderStatus'),
-  authorizeAiSearchExternalProvider: (
-    request: AiSearchExternalAuthorizationRequest
-  ): Promise<AiSearchExternalAuthorizationResult> =>
-    ipcRenderer.invoke('ai-search:authorizeExternalProvider', request),
   saveAIProvider: (provider: AIProviderConfig) => ipcRenderer.invoke('ai:saveProvider', provider),
   deleteAIProvider: (providerId: string) => ipcRenderer.invoke('ai:deleteProvider', providerId),
   setDefaultAIProvider: (providerId: string) =>
@@ -557,16 +323,6 @@ const api = {
   testAIProvider: (providerId: string) => ipcRenderer.invoke('ai:testProvider', providerId),
   testAIVision: (request: AIVisionTestRequest) => ipcRenderer.invoke('ai:testVision', request),
   migrateLegacyAIConfig: (config: LegacyAIConfig) => ipcRenderer.invoke('ai:migrateLegacy', config),
-  getTextToSpeechSettings: () => ipcRenderer.invoke('tts:getSettings'),
-  saveTextToSpeechSettings: (request: SaveTextToSpeechSettingsRequest) =>
-    ipcRenderer.invoke('tts:saveSettings', request),
-  listTextToSpeechVoices: (request?: ListTextToSpeechVoicesRequest) =>
-    ipcRenderer.invoke('tts:listVoices', request),
-  synthesizeTextToSpeech: (request: SynthesizeTextToSpeechRequest) =>
-    ipcRenderer.invoke('tts:synthesize', request),
-  removeGeneratedTextToSpeechAudio: (filePath: string) =>
-    ipcRenderer.invoke('tts:removeGeneratedAudio', filePath),
-  openFishAudioApiKeys: () => ipcRenderer.invoke('tts:openApiKeys'),
   copyImage: (base64String) => ipcRenderer.invoke('copy-image', base64String),
   getVoiceData: (sessionId: string, localId: number, createTime: number, svrId?: string | number) =>
     ipcRenderer.invoke('db:getVoiceData', sessionId, localId, createTime, svrId),
@@ -582,7 +338,7 @@ const api = {
     ipcRenderer.invoke('voice:openModelDirectory'),
   recognizeVoice: (
     reference: VoiceMessageReference,
-    options?: { force?: boolean }
+    options?: { force?: boolean; priority?: 'interactive' | 'background' }
   ): Promise<VoiceRecognitionResult> => ipcRenderer.invoke('voice:recognize', reference, options),
   getVoiceTranscriptSnapshot: (
     reference: VoiceMessageReference
@@ -685,6 +441,19 @@ const api = {
   cancelExport: (jobId: string) => ipcRenderer.invoke('export:cancel', jobId),
   revealExport: (path: string) => ipcRenderer.invoke('export:reveal', path),
   selectExportDirectory: () => ipcRenderer.invoke('export:selectDirectory'),
+  serviceDesk: ((req)=>ipcRenderer.invoke('review:desk',req)) satisfies import('../shared/service-desk').DeskApi,
+  complaintDigest: ((req) => ipcRenderer.invoke('review:complaints', req)) satisfies import('../shared/complaint-digest').DigestApi,
+  pushCenter: ((req)=>ipcRenderer.invoke('review:push',req)) satisfies import('../shared/push-center').PushApi,
+  exportGroupBook: (req: import('../shared/group-book').GroupBookRequest) =>
+    ipcRenderer.invoke('export:group-book', req),
+  onGroupBookProgress: (cb: (p: import('../shared/group-book').GroupBookProgress) => void) => {
+    const listener = (
+      _: Electron.IpcRendererEvent,
+      p: import('../shared/group-book').GroupBookProgress
+    ): void => cb(p)
+    ipcRenderer.on('export:group-book-progress', listener)
+    return () => ipcRenderer.removeListener('export:group-book-progress', listener)
+  },
   onExportProgress: (callback: (progress: ExportJobProgress) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, progress: ExportJobProgress): void =>
       callback(progress)
@@ -852,119 +621,8 @@ const api = {
     ipcRenderer.on('image-text-index:status', listener)
     return () => ipcRenderer.removeListener('image-text-index:status', listener)
   },
-  getPersonalWechatSenderStatus: (): Promise<PersonalWechatSenderStatus> =>
-    ipcRenderer.invoke('wechat-personal:getStatus'),
-  getMacLicenseStatus: (): Promise<MacLicenseStatus> =>
-    ipcRenderer.invoke('wechat-personal:getMacLicenseStatus'),
-  getMacSendRuntimeAvailability: (): Promise<MacWechatSendRuntimeAvailabilityResult> =>
-    ipcRenderer.invoke('wechat-personal:getMacSendRuntimeAvailability'),
-  startMacSendRuntime: (): Promise<MacWechatRuntimeSnapshot> =>
-    ipcRenderer.invoke('wechat-personal:startMacSendRuntime'),
-  listMacWechatResidualProcesses: (): Promise<MacWechatResidualProcess[]> =>
-    ipcRenderer.invoke('wechat-personal:listMacResidualProcesses'),
-  cleanupMacWechatResidualProcesses: (
-    targets: Array<Pick<MacWechatResidualProcess, 'pid' | 'confirmationToken'>>
-  ): Promise<MacWechatResidualCleanupResult> =>
-    ipcRenderer.invoke('wechat-personal:cleanupMacResidualProcesses', targets),
-  refreshMacLicense: (): Promise<MacLicenseStatus> =>
-    ipcRenderer.invoke('wechat-personal:refreshMacLicense'),
   getPersonalWechatSendCapability: (): Promise<PersonalWechatSendCapability> =>
     ipcRenderer.invoke('wechat-personal:getSendCapability'),
-  checkPersonalWechatSenderStatus: (port?: string): Promise<PersonalWechatSenderStatus> =>
-    ipcRenderer.invoke('wechat-personal:checkStatus', port),
-  checkPersonalWechatVoiceEncodingEnvironment:
-    (): Promise<PersonalWechatVoiceEncodingEnvironment> =>
-      ipcRenderer.invoke('wechat-personal:checkVoiceEnvironment'),
-  installPersonalWechatPilk: (): Promise<PersonalWechatVoiceEncodingEnvironmentResult> =>
-    ipcRenderer.invoke('wechat-personal:installPilk'),
-  openPersonalWechatVoicePythonDownload: (): Promise<{ success: boolean; error?: string }> =>
-    ipcRenderer.invoke('wechat-personal:openVoicePythonDownload'),
-  openPersonalWechatVoiceFfmpegDownload: (): Promise<{ success: boolean; error?: string }> =>
-    ipcRenderer.invoke('wechat-personal:openVoiceFfmpegDownload'),
-  rebindPersonalWechatSender: (): Promise<PersonalWechatSenderStatus> =>
-    ipcRenderer.invoke('wechat-personal:rebind'),
-  sendGeneratedTtsVoice: (
-    request: PersonalWechatGeneratedTtsVoiceRequest
-  ): Promise<PersonalWechatGeneratedTtsVoiceResult> =>
-    ipcRenderer.invoke('wechat-personal:sendGeneratedTtsVoice', request),
-  // 日报图片发送仍使用现有业务发送链路；普通聊天 Composer 不暴露此入口。
-  sendPersonalWechatMessage: (
-    request: PersonalWechatSendRequest
-  ): Promise<PersonalWechatSendResult> => ipcRenderer.invoke('wechat-personal:send', request),
-  selectPersonalWechatFile: (): Promise<{
-    canceled: boolean
-    path?: string
-    name?: string
-    size?: number
-  }> => ipcRenderer.invoke('wechat-personal:selectFile'),
-  /**
-   * 定时日报（Automation 的 `scheduled_report` 规则类型）。
-   *
-   * 规则 CRUD 复用上面的 `automation:*` 通道；这里只暴露三块专属能力：
-   * 立即执行、微信异常通知、旧执行记录只读存档。
-   */
-  runScheduledReportRule: (
-    ruleId: string
-  ): Promise<{ success: boolean; error?: string; data?: ScheduledRuleRunOutcome }> =>
-    ipcRenderer.invoke('automation:runScheduledReportRule', ruleId),
-  listScheduledReportLegacyExecutions: (ruleId?: string): Promise<ScheduledReportExecution[]> =>
-    ipcRenderer.invoke('automation:listScheduledReportLegacyExecutions', ruleId),
-  getScheduledReportNotificationSettings: (): Promise<ScheduledReportNotificationSettings> =>
-    ipcRenderer.invoke('automation:getScheduledReportNotificationSettings'),
-  getScheduledReportNotificationCapability: (): Promise<ScheduledReportNotificationCapability> =>
-    ipcRenderer.invoke('automation:getScheduledReportNotificationCapability'),
-  setScheduledReportNotificationEnabled: (
-    enabled: boolean
-  ): Promise<ScheduledReportNotificationSettingsResult> =>
-    ipcRenderer.invoke('automation:setScheduledReportNotificationEnabled', enabled),
-  testScheduledReportErrorNotification: (
-    ruleId: string
-  ): Promise<ScheduledReportResult<ScheduledReportNotification>> =>
-    ipcRenderer.invoke('automation:testScheduledReportErrorNotification', ruleId),
-  getPersonalWechatVoiceDiagnostic: (): Promise<PersonalWechatVoiceDiagnostic | null> =>
-    ipcRenderer.invoke('wechat-personal:getVoiceDiagnostic'),
-  getAgentHubStatus: () => ipcRenderer.invoke('agent-hub:getStatus'),
-  getAgentHubLogs: () => ipcRenderer.invoke('agent-hub:getLogs'),
-  clearAgentHubLogs: () => ipcRenderer.invoke('agent-hub:clearLogs'),
-  startAgentHubLogin: () => ipcRenderer.invoke('agent-hub:startLogin'),
-  cancelAgentHubLogin: () => ipcRenderer.invoke('agent-hub:cancelLogin'),
-  reconnectAgentHub: () => ipcRenderer.invoke('agent-hub:reconnect'),
-  disconnectAgentHub: () => ipcRenderer.invoke('agent-hub:disconnect'),
-  selectAgentHubTestImage: () => ipcRenderer.invoke('agent-hub:selectTestImage'),
-  getAgentHubConversations: () => ipcRenderer.invoke('agent-hub:getConversations'),
-  getAgentHubConversation: (userId: string) =>
-    ipcRenderer.invoke('agent-hub:getConversation', userId),
-  clearAgentHubConversations: () => ipcRenderer.invoke('agent-hub:clearConversations'),
-  onAgentHubConversation: (
-    callback: (payload: {
-      summary: AgentHubConversationSummary
-      message: AgentHubConversationMessage
-    }) => void
-  ) => {
-    const listener = (
-      _event: Electron.IpcRendererEvent,
-      payload: { summary: AgentHubConversationSummary; message: AgentHubConversationMessage }
-    ): void => callback(payload)
-    ipcRenderer.on('agent-hub:conversation', listener)
-    return () => ipcRenderer.removeListener('agent-hub:conversation', listener)
-  },
-  onAgentHubConversationsCleared: (callback: () => void) => {
-    const listener = (): void => callback()
-    ipcRenderer.on('agent-hub:conversationsCleared', listener)
-    return () => ipcRenderer.removeListener('agent-hub:conversationsCleared', listener)
-  },
-  onAgentHubStatus: (callback: (status: AgentHubStatus) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, status: AgentHubStatus): void =>
-      callback(status)
-    ipcRenderer.on('agent-hub:status', listener)
-    return () => ipcRenderer.removeListener('agent-hub:status', listener)
-  },
-  onAgentHubLog: (callback: (entry: AgentHubLogEntry) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, entry: AgentHubLogEntry): void =>
-      callback(entry)
-    ipcRenderer.on('agent-hub:log', listener)
-    return () => ipcRenderer.removeListener('agent-hub:log', listener)
-  }
 }
 
 if (process.contextIsolated) {

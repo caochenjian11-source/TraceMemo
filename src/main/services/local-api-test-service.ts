@@ -95,7 +95,7 @@ export function buildLocalApiCurlCommand(payload: unknown): {
   }
   const authHeader = token ? ` -H 'Authorization: Bearer ${token}'` : ''
   const command =
-    endpoint.method === 'POST' || endpoint.method === 'PATCH'
+    endpoint.method === 'POST'
       ? `curl -X ${endpoint.method} '${url.toString()}'${authHeader} -H 'Content-Type: application/json' -d '${body.replaceAll("'", "\\'")}'`
       : `curl '${url.toString()}'${authHeader}`
   return { success: true, command }
@@ -163,7 +163,7 @@ export async function testLocalApiRequest(payload: unknown): Promise<LocalApiTes
       })
     }
     const headers: Record<string, string> = {}
-    if (endpoint.method === 'POST' || endpoint.method === 'PATCH') {
+    if (endpoint.method === 'POST') {
       headers['Content-Type'] = 'application/json'
     }
     if (token) headers.Authorization = `Bearer ${token}`
@@ -223,7 +223,7 @@ export async function testLocalApiRequest(payload: unknown): Promise<LocalApiTes
         error: error.message
       })
     })
-    if (endpoint.method === 'POST' || endpoint.method === 'PATCH') request.write(body)
+    if (endpoint.method === 'POST') request.write(body)
     request.end()
   })
 }

@@ -33,13 +33,11 @@ function renderPanel(
       groups={[]}
       loading={false}
       busyRuleId={null}
-      leaveNotification={null}
       scheduledReport={null}
       onToggle={() => undefined}
       onEdit={() => undefined}
       onDelete={() => undefined}
       onCreate={() => undefined}
-      onEditLeaveNotification={() => undefined}
       onManageScheduledReport={() => undefined}
       ruleTemplates={templates}
       onOpenExtension={handlers.onOpenExtension}
@@ -49,14 +47,8 @@ function renderPanel(
 }
 
 describe('规则模板目录', () => {
-  it('两个官方模板都在目录里，抖音那条没有动作', () => {
-    const templateIds = AUTOMATION_RULE_TEMPLATES.map((item) => item.templateId).sort()
-    expect(templateIds).toEqual(['douyin-sender', 'keyword-bot'])
-
-    const douyin = AUTOMATION_RULE_TEMPLATES.find((item) => item.templateId === 'douyin-sender')
-    expect(douyin?.actionId).toBeUndefined()
-    const keyword = AUTOMATION_RULE_TEMPLATES.find((item) => item.templateId === 'keyword-bot')
-    expect(keyword?.actionId).toBe('keyword.reply')
+  it('不再分发自动回复模板', () => {
+    expect(AUTOMATION_RULE_TEMPLATES).toEqual([])
   })
 })
 
@@ -110,10 +102,10 @@ describe('规则模板卡片', () => {
   it('没有动作的模板只给配置入口，不出现「用规则触发」', () => {
     renderPanel([
       template({
-        id: 'douyin-process',
-        name: '抖音视频搬运',
-        templateId: 'douyin-sender',
-        extensionId: 'com.example.douyin-sender',
+        id: 'sample-process',
+        name: '示例处理器',
+        templateId: 'sample-processor',
+        extensionId: 'com.example.sample-processor',
         actionId: undefined,
         state: 'ready'
       })

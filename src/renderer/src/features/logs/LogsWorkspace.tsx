@@ -13,22 +13,9 @@ import {
 } from '../../components/ui'
 
 type StatusFilter = 'all' | WechatActionStatus
-type PurposeFilter =
-  | 'all'
-  | 'leave_notification'
-  | 'scheduled_report'
-  | 'automation_report'
-  | 'other'
+type PurposeFilter = 'all' | 'scheduled_report' | 'automation_report' | 'other'
 
-/**
- * 「退群通知」的发送用途。
- *
- * - `automation_leave_notification`：迁移后由自动化发出的退群通知（**当前唯一生产者**）；
- * - `member_left_notification`：迁移前退群监控自己发的，只在**历史审计记录**里存在。
- *
- * 两个都归到「退群通知」这一个筛选项下 —— 否则用户翻旧日志时会发现
- * 明明写着「退群通知」却筛不出来。
- */
+// 历史记录继续显示原用途。
 const LEAVE_NOTIFICATION_PURPOSES: readonly string[] = [
   'automation_leave_notification',
   'member_left_notification'
@@ -86,14 +73,7 @@ const matchesPurpose = (entry: ActionLogEntry, filter: PurposeFilter): boolean =
   if (filter === 'all') return true
   if (filter === 'other') {
     // 「其它动作」= 剩下的。独立筛选项必须在这里排掉，否则同一条记录会同时出现在两组里。
-    return (
-      !LEAVE_NOTIFICATION_PURPOSES.includes(entry.purpose) &&
-      entry.purpose !== 'scheduled_report' &&
-      entry.purpose !== 'automation_report'
-    )
-  }
-  if (filter === 'leave_notification') {
-    return LEAVE_NOTIFICATION_PURPOSES.includes(entry.purpose)
+    return entry.purpose !== 'scheduled_report' && entry.purpose !== 'automation_report'
   }
   return entry.purpose === filter
 }
@@ -175,7 +155,6 @@ export function LogsWorkspace(): React.ReactElement {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">全部类型</SelectItem>
-              <SelectItem value="leave_notification">退群通知</SelectItem>
               <SelectItem value="scheduled_report">定时日报</SelectItem>
               <SelectItem value="automation_report">生成日报（@我）</SelectItem>
               <SelectItem value="other">其它动作</SelectItem>

@@ -17,7 +17,7 @@ import {
  * ScheduledReportRuleList —— 「自动化 → 规则 → 定时日报」的**规则列表**。
  *
  * 为什么这里是列表而不是直接进编辑器：定时日报是**多条**规则
- * （与 singleton 的「退群通知」不同），所以必须先选一条，或新建一条。
+ * ，所以必须先选一条，或新建一条。
  *
  * 数据是 `AutomationRuleStore` 里的真实 `scheduled_report` 规则；
  * 立即执行 / 启停 / 删除全部**真写入**（由父层调 `automation:*` IPC）。
@@ -75,9 +75,7 @@ export function ScheduledReportRuleList({
           </span>
         </div>
 
-        <p className="automation-section-lead">
-          按设定时间自动生成日报，并发送到指定微信会话。
-        </p>
+        <p className="automation-section-lead">按设定时间自动生成日报，并发送到指定微信会话。</p>
 
         <div className="automation-scheduled-toolbar">
           <Button onClick={onCreate}>+ 新建定时日报</Button>
@@ -175,12 +173,7 @@ export function ScheduledReportRuleList({
                   <Button variant="outline" size="sm" disabled={busy} onClick={() => onEdit(rule)}>
                     编辑
                   </Button>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => onDelete(rule)}
-                  >
+                  <Button variant="link" size="sm" disabled={busy} onClick={() => onDelete(rule)}>
                     删除
                   </Button>
                 </div>

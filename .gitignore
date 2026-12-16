@@ -32,8 +32,7 @@ task_plan.md
 debug-originals
 /build/mac-staging/
 
-# 去水印脚本与群聊机器人核心引擎
-/examples/extensions/douyin-sender/scripts/douyin.py
+# 群聊机器人核心引擎
 /examples/extensions/group-chat-bot/lib/
 /examples/extensions/group-chat-bot/tests/
 

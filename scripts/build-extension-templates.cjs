@@ -14,66 +14,12 @@ const LOCK_FILE = path.join(SOURCE_ROOT, 'template-lock.json')
 /** 模板白名单：只有显式登记的目录才进包，避免新增目录被静默发布。 */
 const TEMPLATE_SPECS = [
   {
-    id: 'keyword-bot',
-    dir: 'keyword-bot',
-    requires: {
-      python: false,
-      chrome: false,
-      externalScript: false
-    },
-    platforms: ['darwin', 'win32']
-  },
-  {
-    id: 'group-chat-bot',
-    dir: 'group-chat-bot',
-    requires: {
-      python: false,
-      chrome: false,
-      externalScript: false
-    },
-    platforms: ['darwin', 'win32']
-  },
-  {
-    id: 'morning-digest',
-    dir: 'morning-digest',
-    requires: {
-      python: false,
-      chrome: false,
-      externalScript: false
-    },
-    platforms: ['darwin', 'win32']
-  },
-  {
     id: 'smart-monitor',
     dir: 'smart-monitor',
     requires: {
       python: false,
       chrome: false,
       externalScript: false
-    },
-    platforms: ['darwin', 'win32']
-  },
-  {
-    id: 'video-api-bot',
-    dir: 'video-api-bot',
-    requires: {
-      python: false,
-      chrome: false,
-      externalScript: false
-    },
-    platforms: ['darwin', 'win32']
-  },
-  {
-    id: 'douyin-sender',
-    dir: 'douyin-sender',
-    requires: {
-      python: { required: true, minVersion: '3.10', reason: '解析与下载依赖本机 Python 脚本' },
-      chrome: { required: true, reason: '解析脚本通过本机 Chrome 读取页面' },
-      externalScript: {
-        required: true,
-        path: 'scripts/douyin.py',
-        reason: '解析脚本不随应用分发，需用户自行提供后才能处理视频'
-      }
     },
     platforms: ['darwin', 'win32']
   }
@@ -96,7 +42,7 @@ const EXCLUDED_DIRECTORIES = new Set([
 ])
 const EXCLUDED_FILES = new Set(['.DS_Store', 'Thumbs.db'])
 /** 即使本机存在也不进包：来源与分发许可未确认，或属于本机私有脚本。 */
-const EXCLUDED_RELATIVE_PATHS = new Set(['scripts/douyin.py', 'lib/bot-engine.js'])
+const EXCLUDED_RELATIVE_PATHS = new Set(['scripts/parser.py', 'lib/bot-engine.js'])
 const EXCLUDED_EXTENSIONS = new Set(['.pyc', '.log', '.env', '.local'])
 
 const CRC_TABLE = (() => {

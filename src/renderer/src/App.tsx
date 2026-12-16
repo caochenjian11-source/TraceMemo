@@ -1,35 +1,20 @@
 import React, { useState } from 'react'
+import { Desk } from './features/business/Desk'
+import { RoleWorkspace } from './features/review/RoleWorkspace'
+import { Review } from './features/review/Review'
 import { Sidebar } from './components/Sidebar'
 import ChatWindow from './components/ChatWindow'
 import { AppShell } from './components/layout/AppShell'
 import { ApiWorkspace } from './features/api-center/ApiWorkspace'
 import { SettingsWorkspace } from './features/settings/SettingsWorkspace'
-import { AgentHubWorkspace } from './features/agent-hub/AgentHubWorkspace'
 import type { SettingsCategoryId } from './features/settings/model/types'
-import type {
-  AIProviderSummary,
-  AIRuntimeModelConfig,
-  ReportModelChoice
-} from '../../shared/ai-provider'
 import { AppPage } from './components/layout/navigation'
-import { AiReportWorkspace } from './components/reports/AiReportWorkspace'
-import { ReportHistorySidebar } from './components/reports/ReportHistorySidebar'
-import { ReportInfoPanel } from './components/reports/ReportInfoPanel'
-import { ReportSourceSidebar } from './components/reports/ReportSourceSidebar'
-import { ReportTaskStatusPanel } from './components/reports/ReportTaskStatusPanel'
-import { ReportViewer } from './components/reports/ReportViewer'
-import { ReportTemplateMarketWorkspace } from './components/reports/ReportTemplateMarketWorkspace'
-import { contactDisplayName } from './components/reports/types'
-import type { GeneratedReportRecord, ReportWorkspaceView } from './components/reports/types'
-import { AiModelConfig, useGroupReportGeneration } from './hooks/useGroupReportGeneration'
-import { SummaryDateRange, SummaryMessageType } from './utils/group-report'
+import type { AiModelConfig } from './hooks/useGroupReportGeneration'
+import { MonitorPage, SummaryCenter, RunCenter, PushPage, ModelPage } from './features/business/BusinessPages'
 import { Contact, Message } from '../../shared/types'
 import { DatabaseConnectionMode, DatabaseConnectionPage } from './components/DatabaseConnectionPage'
 import { FirstUseWelcome } from './components/FirstUseWelcome'
-import { ExportWorkspace } from './components/export/ExportWorkspace'
-import { AISearchWorkspace } from './components/search/AISearchWorkspace'
-import type { EvidenceItem } from './components/search/searchTypes'
-import { decodeMessageRef } from '../../shared/local-query-api'
+import { ExportCenter } from './components/export/ExportCenter'
 import type { ExportJobProgress, ExportRequest, ExportTaskRecord } from '../../shared/export'
 import type { DatabaseKeyEnvironment, WechatAccountCandidate } from '../../shared/database-key'
 import {
@@ -39,26 +24,11 @@ import {
 } from './utils/message-pages'
 import { isRelevantMessageMonitorEvent, parseWcdbMonitorEvent } from './utils/message-monitor'
 import { enrichQuotedMessages } from './utils/quoted-messages'
-import type { ReportTemplateSelectionId } from '../../shared/report-templates'
-import { switchGeneratedReportTemplate } from './utils/report-template-switch'
 import { runtimePlatform } from './utils/runtime-environment'
-import { Button, useToast } from './components/ui'
-import { AppUpdatePrompt } from './features/app-update/AppUpdatePrompt'
-import {
-  GroupExitMonitorWorkspace,
-  type GroupExitMonitorOpenViewRequest
-} from './features/group-exit-monitor/GroupExitMonitorWorkspace'
-import {
-  AutomationWorkspace,
-  type AutomationOpenRuleRequest
-} from './features/automation/AutomationWorkspace'
-import { ExtensionWorkspace } from './features/extensions/ExtensionWorkspace'
-import { ExtensionPageHost } from './features/extensions/ExtensionPageHost'
-import type {
-  ExtensionDeepLink,
-  ExtensionPageDescriptor,
-  PinnedExtensionNavItem
-} from '../../shared/extensions/types'
+import { useToast } from './components/ui'
+import { ImportantWorkspace, MessageOverview, type InboxStart } from './features/extensions/ImportantWorkspace'
+import { locateImportant, monitorId } from './features/extensions/importantJump'
+import { ImportantJumpContext } from './features/extensions/ExtensionPageHost'
 import { selectContactAvatarRefreshUsernames } from './utils/contact-avatar'
 import {
   buildContactSearchIndex,
@@ -112,51 +82,6 @@ const INITIAL_MESSAGE_COUNT = 20
 const MESSAGE_PAGE_SIZE = 100
 const MESSAGE_PREFETCH_COUNT = INITIAL_MESSAGE_COUNT + MESSAGE_PAGE_SIZE
 const EXPORT_PREVIEW_LIMIT = 20
-const REPORT_TEXT_MODEL_STORAGE_KEY = 'group_report_text_model'
-const REPORT_VISION_MODEL_STORAGE_KEY = 'group_report_vision_model'
-
-const reportModelKey = (model: { providerId?: string; model: string }): string =>
-  model.providerId && model.model ? `${model.providerId}::${model.model}` : ''
-
-const reportProviderConfigured = (provider: AIProviderSummary): boolean =>
-  Boolean(provider.hasApiKey || provider.type === 'ollama' || provider.auth.type === 'none')
-
-const reportModelChoices = (
-  providers: AIProviderSummary[],
-  capability: 'chat' | 'vision'
-): ReportModelChoice[] =>
-  providers.flatMap((provider) => {
-    if (!reportProviderConfigured(provider)) return []
-    return provider.models
-      .filter((model) =>
-        capability === 'chat'
-          ? model.capabilities.chat
-          : model.capabilities.vision || model.capabilities.ocr
-      )
-      .map((model) => ({
-        providerId: provider.id,
-        providerName: provider.name,
-        model: model.id,
-        modelName: model.name || model.id,
-        configured: true as const,
-        status: provider.status,
-        timeoutMs: provider.advanced.timeoutMs
-      }))
-  })
-
-const selectReportModel = (
-  choices: ReportModelChoice[],
-  storageKey: string,
-  fallback: { providerId?: string; model: string }
-): ReportModelChoice | undefined => {
-  const savedKey = localStorage.getItem(storageKey) || ''
-  const fallbackKey = reportModelKey(fallback)
-  return (
-    choices.find((choice) => reportModelKey(choice) === savedKey) ||
-    choices.find((choice) => reportModelKey(choice) === fallbackKey) ||
-    choices[0]
-  )
-}
 const areMessagesEquivalent = (left: Message[], right: Message[]): boolean => {
   if (left === right) return true
   if (left.length !== right.length) return false
@@ -269,32 +194,16 @@ function App(): React.ReactElement {
   const [connectionGuideStep, setConnectionGuideStep] = useState<1 | 2 | 3 | 4 | 5 | 6>(1)
   const [databaseEnvironment, setDatabaseEnvironment] = useState<DatabaseKeyEnvironment>()
   const connectionOperationRef = React.useRef(0)
-  const [activePage, setActivePage] = useState<AppPage>('archive')
-  /** 从其它页面跳到扩展中心时的定位目标；扩展中心消费后清空。 */
-  const [extensionDeepLink, setExtensionDeepLink] = useState<ExtensionDeepLink | null>(null)
-  /** 通过一级导航固定入口直接打开的扩展页面，复用同一个 ExtensionPageHost 容器。 */
-  const [pinnedExtensionPage, setPinnedExtensionPage] = useState<ExtensionPageDescriptor | null>(
-    null
-  )
-  /** 「退群监控 ⇄ 自动化」之间的跨页深链。 */
-  const [automationOpenRuleRequest, setAutomationOpenRuleRequest] =
-    React.useState<AutomationOpenRuleRequest | null>(null)
-  const [exitMonitorOpenViewRequest, setExitMonitorOpenViewRequest] =
-    React.useState<GroupExitMonitorOpenViewRequest | null>(null)
+  const [inboxStart,setInboxStart] = useState<InboxStart>({filter:'all'})
+  const [activePage, setActivePage] = useState<AppPage>('overview')
+  const [monitorPage,setMonitorPage]=useState<'rules'|'inbox'>('rules')
+  const [modelPage,setModelPage]=useState(false)
+  const [summaryGroup,setSummaryGroup]=useState('')
   const [archiveJumpTime, setArchiveJumpTime] = useState<number | null>(null)
   /** 精确跳转目标（规范化后的消息 id）；与 `archiveJumpTime` 并存而不是替代：时间只能定位到"附近"，秒级时间戳在群聊里 经常对应多条消息。 */
   const [archiveJumpMessageId, setArchiveJumpMessageId] = useState<string | null>(null)
   const [settingsCategory, setSettingsCategory] = useState<SettingsCategoryId>('account-database')
-  const [reportSourceContact, setReportSourceContact] = useState<Contact | null>(null)
-  const [reportWorkspaceView, setReportWorkspaceView] = useState<ReportWorkspaceView>('result')
-  const [reportSection, setReportSection] = useState<'today' | 'market'>('today')
-  const [generatedReports, setGeneratedReports] = useState<GeneratedReportRecord[]>([])
-  const [selectedReportId, setSelectedReportId] = useState<string | null>(null)
-  const [latestGeneratedReportId, setLatestGeneratedReportId] = useState<string | null>(null)
-  const [isSavingGeneratedReport, setIsSavingGeneratedReport] = useState(false)
   const [reportNotice, setReportNotice] = useState('')
-  const [summaryDateRange, setSummaryDateRange] = useState<SummaryDateRange>('today')
-  const [summaryMessageTypes, setSummaryMessageTypes] = useState<SummaryMessageType[]>(['text'])
   const [aiModelConfig, setAiModelConfig] = useState<AiModelConfig>({
     providerName: '尚未配置',
     model: '',
@@ -302,16 +211,6 @@ function App(): React.ReactElement {
     configured: false,
     status: 'untested'
   })
-  const [reportTextModelConfig, setReportTextModelConfig] = useState<AiModelConfig>({
-    providerName: '尚未配置',
-    model: '',
-    modelName: '尚未选择模型',
-    configured: false,
-    status: 'untested'
-  })
-  const [aiVisionModelConfig, setAiVisionModelConfig] = useState<ReportModelChoice>()
-  const [reportTextModelOptions, setReportTextModelOptions] = useState<ReportModelChoice[]>([])
-  const [reportVisionModelOptions, setReportVisionModelOptions] = useState<ReportModelChoice[]>([])
   const [selfInfo, setSelfInfo] = useState<SelfInfo | null>(null)
   const [isNativeMonitorActive, setIsNativeMonitorActive] = useState(false)
   const [exportTasks, setExportTasks] = useState<ExportTaskRecord[]>(() => {
@@ -439,25 +338,7 @@ function App(): React.ReactElement {
             localStorage.removeItem('ai_model')
           }
         }
-        const [runtime, visionRuntime, providerList] = await Promise.all([
-          window.api.getAIRuntimeConfig(),
-          window.api.getAIVisionRuntimeConfig(),
-          window.api.listAIProviders()
-        ])
-        const providers = providerList.success ? providerList.providers : []
-        const textChoices = reportModelChoices(providers, 'chat')
-        const visionChoices = reportModelChoices(providers, 'vision')
-        const selectedText = selectReportModel(textChoices, REPORT_TEXT_MODEL_STORAGE_KEY, runtime)
-        const selectedVision = selectReportModel(
-          visionChoices,
-          REPORT_VISION_MODEL_STORAGE_KEY,
-          visionRuntime
-        )
-        setReportTextModelOptions(textChoices)
-        setReportVisionModelOptions(visionChoices)
-        setAiModelConfig(runtime)
-        setReportTextModelConfig(selectedText || runtime)
-        setAiVisionModelConfig(selectedVision)
+        setAiModelConfig(await window.api.getAIRuntimeConfig())
       } catch (error) {
         console.warn('[AI Provider] 配置加载失败:', error)
       }
@@ -471,16 +352,6 @@ function App(): React.ReactElement {
   const loadContactsRef = React.useRef<((options?: ContactLoadOptions) => Promise<void>) | null>(
     null
   )
-  const reportGeneration = useGroupReportGeneration({
-    sourceContact: reportSourceContact,
-    summaryDateRange,
-    summaryMessageTypes,
-    modelConfig: reportTextModelConfig,
-    visionModelConfig: aiVisionModelConfig
-  })
-  const reportHistoryRequestRef = React.useRef(0)
-  const lastCapturedReportKeyRef = React.useRef('')
-
   React.useEffect(() => {
     const unsubscribe = window.api.onExportProgress((progress: ExportJobProgress) => {
       setExportTasks((current) =>
@@ -571,26 +442,6 @@ function App(): React.ReactElement {
       )
     )
   }
-
-  const loadGeneratedReports = React.useCallback(async (): Promise<void> => {
-    const requestId = ++reportHistoryRequestRef.current
-    try {
-      const result = await window.api.listGeneratedReports()
-      if (requestId !== reportHistoryRequestRef.current) return
-      if (!result.success) {
-        setReportNotice(result.error || '日报历史加载失败')
-        return
-      }
-      const reports = result.reports || []
-      setGeneratedReports(reports)
-      setSelectedReportId((current) =>
-        current && reports.some((report) => report.id === current) ? current : null
-      )
-    } catch (error) {
-      if (requestId !== reportHistoryRequestRef.current) return
-      setReportNotice(error instanceof Error ? error.message : String(error))
-    }
-  }, [])
 
   const waitForPaint = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, 80))
 
@@ -849,20 +700,6 @@ function App(): React.ReactElement {
     // 自动连接只在应用启动时执行一次，避免联系人加载刷新触发重复连接。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  React.useEffect(() => {
-    if (!isAuthenticated) return
-    void loadGeneratedReports()
-  }, [isAuthenticated, loadGeneratedReports])
-
-  React.useEffect(() => {
-    if (!isAuthenticated || activePage !== 'report') return
-    void loadGeneratedReports()
-    const refreshTimer = window.setInterval(() => {
-      void loadGeneratedReports()
-    }, 15_000)
-    return () => window.clearInterval(refreshTimer)
-  }, [activePage, isAuthenticated, loadGeneratedReports, reportSection, reportWorkspaceView])
 
   const handleLogin = async (keyInput?: string, accountRootInput?: string): Promise<void> => {
     const keyToUse = keyInput || dbKey
@@ -1229,7 +1066,6 @@ function App(): React.ReactElement {
     setFilteredContacts([])
     setContentFilter('')
     setSelfInfo(null)
-    setReportSourceContact(null)
     setExportTasks([])
     messageHistoryRef.current = []
     messagesRef.current = []
@@ -1337,43 +1173,6 @@ function App(): React.ReactElement {
   }
 
   /** 跳转到证据的原聊天。 */
-  const handleOpenSearchEvidence = async (evidence: EvidenceItem): Promise<void> => {
-    const anchor = decodeMessageRef(evidence.messageRef)
-    if (!anchor) {
-      setReportNotice('这条证据缺少可定位的消息引用，已为你打开对应会话')
-      setActivePage('archive')
-      await handleSelectContact(evidence.contact)
-      return
-    }
-    // 优先用联系人列表里的真实联系人（头像 / 备注等元数据完整），兜底用证据自带的最小信息。
-    const contact = contacts.find((item) => item.md5 === anchor.conversationId) || evidence.contact
-    setActivePage('archive')
-    await handleSelectContact(contact)
-    if (selectedContactMd5Ref.current !== contact.md5) return
-
-    const anchorSeconds = evidence.message.createTime || undefined
-    try {
-      const around = await window.api.getMessagesAround(
-        contact.md5,
-        anchor.messageId,
-        anchorSeconds
-      )
-      if (selectedContactMd5Ref.current !== contact.md5) return
-      const focusedMessages = sortMessagesChronologically(around.messages)
-      messageHistoryRef.current = focusedMessages
-      setMessages(applyGroupMemberMeta(contact, mergeSyntheticMessages(contact, focusedMessages)))
-      if (around.found) {
-        setArchiveJumpMessageId(anchor.messageId)
-        setArchiveJumpTime(anchorSeconds ?? null)
-      } else {
-        setReportNotice('已打开对应会话，但暂时无法定位原消息。')
-      }
-    } catch (error) {
-      console.warn('[Search] evidence context load failed:', error)
-      setReportNotice('已打开对应会话，但暂时无法定位原消息。')
-    }
-  }
-
   React.useEffect(() => {
     if (!isDatabaseConnected || !selectedContact) return
     void handleSelectContact(selectedContact)
@@ -1608,52 +1407,66 @@ function App(): React.ReactElement {
     }
   }
 
-  const isGroupContact = (contact: Contact | null): boolean =>
-    Boolean(contact?.type === 'group' || contact?.m_nsUsrName?.endsWith('@chatroom'))
-
-  /** 跳到扩展中心并带上定位目标（模板 / 扩展）。 */
-  const openExtensionDeepLink = (target: ExtensionDeepLink): void => {
-    setPinnedExtensionPage(null)
-    setExtensionDeepLink(target)
-    handlePageChange('extensions')
+  const importantRequest = React.useRef(0)
+  const openImportantMessage = async (id: string, source?:{group:string;seconds:number;target:string;account:string}): Promise<void> => {
+    if (!isDatabaseConnected) {
+      setReportNotice('请先连接微信账号。')
+      return
+    }
+    const request = ++importantRequest.current
+    try {
+      const { account, contact, seconds, target, messages: context } = source ? await (async()=>{
+        const contact=contacts.find(c=>c.md5===source.group)||(await window.api.getContacts()).find(c=>c.md5===source.group)
+        if(!contact)throw Error('未找到对应群聊')
+        const around=await window.api.getMessagesAround(contact.md5,source.target,source.seconds)
+        if(!around.found)throw Error('未找到原消息，请检查本地聊天记录')
+        return {...source,contact,messages:around.messages}
+      })():await locateImportant(id, contacts)
+      if (request !== importantRequest.current) return
+      const self = await window.api.getSelf()
+      if (request !== importantRequest.current) return
+      if (!self.ready || self.info?.wxid !== account) {
+        setReportNotice('微信账号已切换，请重新选择消息。')
+        return
+      }
+      const focused = sortMessagesChronologically(context)
+      setActivePage('archive')
+      handleSearchContacts('')
+      setContentFilter('')
+      setSelectedContact(contact)
+      selectedContactMd5Ref.current = contact.md5
+      currentGroupSnapshotRef.current = null
+      messageHistoryRef.current = focused
+      setIsMessagesLoading(false)
+      setMessageHistoryStatus('idle')
+      setMessages(applyGroupMemberMeta(contact, focused))
+      setArchiveJumpTime(seconds)
+      setArchiveJumpMessageId(target)
+      if(source)return
+      void window.api.extensionPageRequest({
+        extensionId: monitorId, method: 'extension.request',
+        params: { method: 'inbox.markRead', params: { ids: [id] } }
+      }).catch(() => undefined)
+    } catch (error) {
+      if (request === importantRequest.current) {
+        setReportNotice(error instanceof Error ? error.message : '暂时无法定位原消息。')
+      }
+    }
   }
 
-  const openPinnedExtensionNav = (item: PinnedExtensionNavItem): void => {
-    void window.api.markExtensionNotificationsRead?.({ extensionId: item.extensionId }).catch(() => undefined)
-    void window.api
-      .getExtensionPageUrl(item.extensionId, item.pageId)
-      .then((descriptor) => {
-        setPinnedExtensionPage(descriptor)
-      })
-      .catch(() => {
-        setPinnedExtensionPage(null)
-        openExtensionDeepLink({ extensionId: item.extensionId })
-      })
+  const openInbox = (start: InboxStart): void => {
+    setInboxStart(start)
+    handlePageChange('important')
   }
-
-  React.useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.api?.onExtensionChanged !== 'function') return
-    return window.api.onExtensionChanged((event) => {
-      if (event.reason !== 'uninstalled') return
-      setPinnedExtensionPage((current) =>
-        current && current.extensionId === event.extensionId ? null : current
-      )
-    })
-  }, [])
-
+  const configureMonitor = (): void => handlePageChange('extensions')
   const handlePageChange = (page: AppPage): void => {
-    setPinnedExtensionPage(null)
+    importantRequest.current++
     setActivePage(page)
+    setModelPage(false)
+    setSummaryGroup('')
+    if (page === 'extensions') setMonitorPage('rules')
     if (page === 'archive' && selectedContact) void handleSelectContact(selectedContact)
     if (page === 'settings') setSettingsCategory('account-database')
-    if (page === 'report' && isGroupContact(selectedContact) && !reportSourceContact) {
-      setReportSourceContact(selectedContact)
-    }
-    if (page === 'report') {
-      setReportWorkspaceView('result')
-      setSelectedReportId(null)
-      setReportSection('today')
-    }
   }
 
   const openSettings = (): void => {
@@ -1661,52 +1474,15 @@ function App(): React.ReactElement {
     setActivePage('settings')
   }
 
-  const openUpdateSettings = (): void => {
-    setSettingsCategory('about')
-    setActivePage('settings')
-  }
-
   const openModelSettings = (): void => {
-    setSettingsCategory('ai-model')
-    setActivePage('settings')
+    handlePageChange('ai-config')
+    setModelPage(true)
   }
+  const openWechatSendSettings = (): void => handlePageChange('push')
 
-  const openTextToSpeechSettings = (): void => {
-    setSettingsCategory('text-to-speech')
-    setActivePage('settings')
-  }
-
-  const openWechatSendSettings = (): void => {
-    setSettingsCategory('wechat-send')
-    setActivePage('settings')
-  }
-
-  /** 跳到「设置 · 本地索引」。 */
   const openLocalIndexSettings = (): void => {
     setSettingsCategory('local-index')
     setActivePage('settings')
-  }
-
-  const openAgentHub = (): void => {
-    setActivePage('agent-hub')
-  }
-
-  /** 「退群监控 → 退群通知自动化」；直接落到「自动化 → 规则 → 退群通知」，不是只跳到自动化首页。 */
-  const openLeaveNotificationAutomation = (): void => {
-    setAutomationOpenRuleRequest({ ruleType: 'leave_notification', requestId: Date.now() })
-    setActivePage('automation')
-  }
-
-  /** 「定时日报」已正式迁入自动化，日报页只保留「今日日报 | 社区模板市场」两个 Tab；它**不是**第三个 Tab，只是一句去处的说明。 */
-  const openScheduledReportAutomation = (): void => {
-    setAutomationOpenRuleRequest({ ruleType: 'scheduled_report', requestId: Date.now() })
-    setActivePage('automation')
-  }
-
-  /** 「自动化 → 退群通知 → 管理监控群聊 / 查看群聊」：回到退群监控的管理群聊页。 */
-  const openExitMonitorGroups = (): void => {
-    setExitMonitorOpenViewRequest({ view: 'manage', requestId: Date.now() })
-    setActivePage('exit-monitor')
   }
 
   const dismissFirstUseWelcome = (): void => {
@@ -1727,18 +1503,8 @@ function App(): React.ReactElement {
     setShowFirstUseWelcome(true)
   }
 
-  const openFirstUseSearch = (): void => {
-    dismissFirstUseWelcome()
-    setActivePage('search')
-  }
-
-  const openFirstUseReport = (): void => {
-    dismissFirstUseWelcome()
-    setReportWorkspaceView('configure')
-    setSelectedReportId(null)
-    setActivePage('report')
-  }
-
+  const openFirstUseSearch = (): void => { dismissFirstUseWelcome(); handlePageChange('important') }
+  const openFirstUseReport = (): void => { dismissFirstUseWelcome(); handlePageChange('complaint') }
   const openFirstUseAISettings = (): void => {
     dismissFirstUseWelcome()
     openModelSettings()
@@ -1746,200 +1512,6 @@ function App(): React.ReactElement {
 
   const openFirstUseGuide = (): void => {
     setShowFirstUseWelcome(true)
-  }
-
-  const openReport = (reportId: string): void => {
-    setSelectedReportId(reportId)
-    setReportWorkspaceView('result')
-    setActivePage('report')
-  }
-
-  const handleOpenReportWorkspace = (): void => {
-    if (!selectedContact) {
-      setReportNotice('请先选择一个群聊')
-      return
-    }
-    if (!isGroupContact(selectedContact)) {
-      setReportNotice('AI 群聊日报仅支持群聊')
-      return
-    }
-    setReportNotice('')
-    setReportSourceContact(selectedContact)
-    setReportWorkspaceView('configure')
-    setActivePage('report')
-  }
-
-  const handleSelectReportSource = (contact: Contact): void => {
-    setReportSourceContact(contact)
-    if (selectedContact?.md5 !== contact.md5) {
-      void handleSelectContact(contact)
-    }
-  }
-
-  React.useEffect(() => {
-    if (
-      reportGeneration.phase !== 'success' ||
-      !reportSourceContact ||
-      !reportGeneration.generatedImage ||
-      !reportGeneration.reportPaths ||
-      !reportGeneration.reportSnapshot ||
-      !reportGeneration.reportMetadata
-    ) {
-      return
-    }
-
-    const recordKey = `${reportGeneration.reportPaths.pngPath}:${reportGeneration.reportPaths.htmlPath}`
-    if (lastCapturedReportKeyRef.current === recordKey) return
-    lastCapturedReportKeyRef.current = recordKey
-    setLatestGeneratedReportId(null)
-    setIsSavingGeneratedReport(true)
-    const reportSnapshot = reportGeneration.reportSnapshot
-    const reportMetadata = reportGeneration.reportMetadata
-
-    const saveReport = async (): Promise<void> => {
-      const result = await window.api.saveGeneratedReport({
-        contactId: reportSourceContact.md5,
-        contactName: contactDisplayName(reportSourceContact),
-        contactAvatar: reportSourceContact.avatar || undefined,
-        source: 'manual',
-        dateRange:
-          summaryDateRange === 'yesterday'
-            ? '昨日'
-            : summaryDateRange === '7days'
-              ? '近 7 天'
-              : '今日',
-        reportDate: reportMetadata.reportDate,
-        messageCount: reportGeneration.reportMessages.length,
-        generatedAt: new Date().toISOString(),
-        generatedImage: reportGeneration.generatedImage || undefined,
-        htmlPath: reportGeneration.reportPaths?.htmlPath,
-        pngPath: reportGeneration.reportPaths?.pngPath,
-        duration: reportGeneration.generationMetadata.durationMs,
-        textModelName:
-          reportGeneration.generationMetadata.modelName || reportTextModelConfig.modelName,
-        imageModelName: aiVisionModelConfig?.modelName || aiVisionModelConfig?.model,
-        modelName: reportGeneration.generationMetadata.modelName || reportTextModelConfig.modelName,
-        tokenUsage: reportGeneration.generationMetadata.tokenUsage,
-        generationLogs: reportGeneration.generationMetadata.generationLogs,
-        reportSnapshot,
-        reportMetadata,
-        templateId: reportGeneration.templateId
-      })
-
-      if (!result.success || !result.record) {
-        setIsSavingGeneratedReport(false)
-        setReportNotice(result.error || '日报保存失败')
-        return
-      }
-
-      setGeneratedReports((current) => [
-        result.record as GeneratedReportRecord,
-        ...current.filter((report) => report.id !== result.record?.id)
-      ])
-      setLatestGeneratedReportId(result.record.id)
-      setIsSavingGeneratedReport(false)
-      openReport(result.record.id)
-    }
-
-    void saveReport()
-  }, [
-    aiVisionModelConfig?.model,
-    aiVisionModelConfig?.modelName,
-    reportTextModelConfig.model,
-    reportTextModelConfig.modelName,
-    reportGeneration.generatedImage,
-    reportGeneration.generationMetadata,
-    reportGeneration.phase,
-    reportGeneration.reportMessages.length,
-    reportGeneration.reportMetadata,
-    reportGeneration.reportPaths,
-    reportGeneration.reportSnapshot,
-    reportGeneration.templateId,
-    reportSourceContact,
-    summaryDateRange
-  ])
-
-  const selectedReport = generatedReports.find((report) => report.id === selectedReportId) || null
-  const selectedReportContact = selectedReport
-    ? contacts.find((contact) => contact.md5 === selectedReport.contactId) || null
-    : null
-
-  const openReportResult = (): void => {
-    if (isSavingGeneratedReport) {
-      setReportNotice('日报正在保存，请稍候')
-      return
-    }
-    const targetReportId = latestGeneratedReportId || selectedReportId
-    if (targetReportId) {
-      openReport(targetReportId)
-      return
-    }
-    setReportWorkspaceView('result')
-  }
-
-  const openReportConfigure = (): void => {
-    setReportWorkspaceView('configure')
-  }
-
-  const handleRegenerateReport = (): void => {
-    if (selectedReport) {
-      const source = contacts.find((contact) => contact.md5 === selectedReport.contactId)
-      if (source) setReportSourceContact(source)
-    }
-    setReportWorkspaceView('configure')
-  }
-
-  const handleCopyReportImage = async (
-    report: GeneratedReportRecord
-  ): Promise<{ success: boolean; error?: string }> => {
-    if (!report.generatedImage) return { success: false, error: '没有可复制的日报图片' }
-    return window.api.copyImage(report.generatedImage)
-  }
-
-  const handleRevealReport = async (
-    report: GeneratedReportRecord
-  ): Promise<{ success: boolean; error?: string }> => {
-    const filePath = report.pngPath || report.htmlPath
-    if (!filePath) return { success: false, error: '当前报告缺少文件路径' }
-    return window.api.revealGroupReport(filePath)
-  }
-
-  const handleSwitchReportTemplate = async (
-    report: GeneratedReportRecord,
-    templateId: ReportTemplateSelectionId
-  ): Promise<{ success: boolean; error?: string }> => {
-    try {
-      const updated = await withTimeout(
-        switchGeneratedReportTemplate(report, templateId, window.api),
-        120_000,
-        '模板切换超时，请稍后重试'
-      )
-      if (!updated.success || !updated.record) {
-        return { success: false, error: updated.error || '日报模板更新失败' }
-      }
-
-      setGeneratedReports((current) =>
-        current.map((item) => (item.id === report.id ? updated.record! : item))
-      )
-      reportGeneration.setTemplateId(templateId)
-      return { success: true }
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) }
-    }
-  }
-
-  const handleDeleteReport = async (
-    reportId: string
-  ): Promise<{ success: boolean; error?: string }> => {
-    const result = await window.api.deleteGeneratedReport(reportId)
-    if (!result.success) return { success: false, error: result.error || '删除日报失败' }
-
-    setGeneratedReports((current) => current.filter((report) => report.id !== reportId))
-    if (selectedReportId === reportId) {
-      setSelectedReportId(null)
-    }
-    if (latestGeneratedReportId === reportId) setLatestGeneratedReportId(null)
-    return { success: true }
   }
 
   const renderArchiveWorkspace = (): React.ReactElement => (
@@ -1969,207 +1541,64 @@ function App(): React.ReactElement {
         onRefresh={() => selectedContact && handleSelectContact(selectedContact, true)}
         onReloadAvatars={handleReloadCurrentAvatars}
         onLoadOlderMessages={handleLoadOlderMessages}
-        onCreateGroupReport={handleOpenReportWorkspace}
-        onOpenTextToSpeechSettings={openTextToSpeechSettings}
-        onOpenPersonalWechatSettings={openWechatSendSettings}
+        onCreateGroupReport={()=>{
+          handlePageChange('complaint')
+          if(selectedContact?.type==='group') setSummaryGroup(selectedContact.md5)
+        }}
         onOpenLocalIndexSettings={openLocalIndexSettings}
-        isAiLoading={reportGeneration.isGenerating}
+        isAiLoading={false}
         jumpToTime={archiveJumpTime}
         jumpToMessageId={archiveJumpMessageId}
       />
     </div>
   )
 
-  const renderReportWorkspace = (): React.ReactElement => (
-    <div className="report-workspace-shell">
-      <div className="report-workspace-tabs" role="tablist" aria-label="日报类型">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={reportSection === 'today'}
-          className={reportSection === 'today' ? 'active' : ''}
-          onClick={() => setReportSection('today')}
-        >
-          今日日报
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={reportSection === 'market'}
-          className={reportSection === 'market' ? 'active' : ''}
-          onClick={() => setReportSection('market')}
-        >
-          社区模板市场
-        </button>
-      </div>
-      {/** 「定时日报已并入自动化」的指引条。 */}
-      <div className="report-workspace-hint">
-        <span>需要「定时日报」？它已经并入「自动化」，可以按时间自动生成并发送日报。</span>
-        <Button variant="link" size="sm" onClick={openScheduledReportAutomation}>
-          去自动化配置 →
-        </Button>
-      </div>
-      <div className="report-workspace-body">
-        {reportSection === 'market' ? (
-          <ReportTemplateMarketWorkspace
-            value={reportGeneration.templateId}
-            onChange={reportGeneration.setTemplateId}
-          />
-        ) : reportWorkspaceView === 'result' ? (
-          <div className="report-center-page">
-            <ReportHistorySidebar
-              reports={generatedReports}
-              contacts={contacts}
-              selectedReportId={selectedReportId}
-              selfInfo={selfInfo}
-              dbReady={isDatabaseConnected}
-              dbConnecting={isDatabaseConnecting}
-              onSelectReport={openReport}
-              onCreateReport={openReportConfigure}
-              onDeleteReport={handleDeleteReport}
-              onOpenSettings={openSettings}
-            />
-            <ReportViewer
-              report={selectedReport}
-              hasReports={generatedReports.length > 0}
-              onBackToConfigure={openReportConfigure}
-              onRegenerate={handleRegenerateReport}
-              onCopyImage={handleCopyReportImage}
-              onReveal={handleRevealReport}
-              onSwitchTemplate={handleSwitchReportTemplate}
-              sendTarget={selectedReportContact}
-              onOpenPersonalWechatSettings={openWechatSendSettings}
-            />
-            <ReportInfoPanel report={selectedReport} onReveal={handleRevealReport} />
-          </div>
-        ) : (
-          <div className="report-page">
-            <ReportSourceSidebar
-              contacts={contacts}
-              selectedContact={reportSourceContact}
-              selfInfo={selfInfo}
-              dbReady={isDatabaseConnected}
-              dbConnecting={isDatabaseConnecting}
-              onSelectContact={handleSelectReportSource}
-              onOpenSettings={openSettings}
-            />
-            <AiReportWorkspace
-              sourceContact={reportSourceContact}
-              summaryDateRange={summaryDateRange}
-              summaryMessageTypes={summaryMessageTypes}
-              modelConfig={reportTextModelConfig}
-              visionModelConfig={aiVisionModelConfig}
-              textModelOptions={reportTextModelOptions}
-              visionModelOptions={reportVisionModelOptions}
-              rangeMessageCount={reportGeneration.rangeMessages.length}
-              reportMessageCount={reportGeneration.reportMessages.length}
-              messageTypeCounts={reportGeneration.messageTypeCounts}
-              rangeState={reportGeneration.rangeState}
-              phase={reportGeneration.phase}
-              error={reportGeneration.error}
-              generatedImage={reportGeneration.generatedImage}
-              reportPaths={reportGeneration.reportPaths}
-              isGenerating={reportGeneration.isGenerating}
-              onSummaryDateRangeChange={setSummaryDateRange}
-              onSummaryMessageTypesChange={setSummaryMessageTypes}
-              onOpenModelSettings={openModelSettings}
-              onTextModelChange={(model) => {
-                localStorage.setItem(REPORT_TEXT_MODEL_STORAGE_KEY, reportModelKey(model))
-                setReportTextModelConfig(model)
-              }}
-              onVisionModelChange={(model) => {
-                localStorage.setItem(REPORT_VISION_MODEL_STORAGE_KEY, reportModelKey(model))
-                setAiVisionModelConfig(model)
-              }}
-              onGenerate={() => {
-                reportGeneration.resetGenerationStatus()
-                void reportGeneration.generate()
-              }}
-              onCloseResult={reportGeneration.closeResult}
-              onCopyImage={reportGeneration.copyImage}
-              onRevealReport={reportGeneration.revealReport}
-              onViewResult={openReportResult}
-              hasReportResult={generatedReports.length > 0}
-              templateId={reportGeneration.templateId}
-              onTemplateIdChange={reportGeneration.setTemplateId}
-              memberNamePreference={reportGeneration.memberNamePreference}
-              onMemberNamePreferenceChange={reportGeneration.setMemberNamePreference}
-              reportTimeoutSeconds={reportGeneration.reportTimeoutSeconds}
-              onReportTimeoutSecondsChange={reportGeneration.setReportTimeoutSeconds}
-            />
-            <ReportTaskStatusPanel
-              phase={reportGeneration.phase}
-              error={reportGeneration.error}
-              voiceTranscriptionProgress={reportGeneration.voiceTranscriptionProgress}
-              voiceTranscriptionEnabled={summaryMessageTypes.includes('voice')}
-              preparationProgress={reportGeneration.preparationProgress}
-              imageInsightSummary={reportGeneration.imageInsightSummary}
-              canRetryModelStep={reportGeneration.canRetryModelStep}
-              currentModel={reportTextModelConfig}
-              onRetry={(model) => void reportGeneration.retry(model)}
-              onContinueAfterImageFailures={() =>
-                void reportGeneration.continueAfterImageFailures()
-              }
-              onCancelAfterImageFailures={reportGeneration.cancelAfterImageFailures}
-            />
-          </div>
-        )}
-      </div>
-    </div>
-  )
-
   const renderCurrentWorkspace = (): React.ReactElement => {
-    if (pinnedExtensionPage) {
-      return (
-        <div className="extension-page-wrapper">
-          <ExtensionPageHost
-            descriptor={pinnedExtensionPage}
-            onBack={() => {
-              setPinnedExtensionPage(null)
-              setActivePage('extensions')
-            }}
-          />
-        </div>
-      )
-    }
     switch (activePage) {
+      case 'team':
+      case 'timeout':
+      case 'service-stats':
+        return <Desk key={activePage+String(selfInfo?.wxid)+String(isDatabaseConnected)} page={activePage}
+          jump={(group,seconds,target)=>void openImportantMessage('',{group,seconds,target,account:selfInfo?.wxid||''})}/>
+      case 'overview':
+        return <MessageOverview key={selfInfo?.wxid} contacts={contacts} configure={configureMonitor} open={openInbox} />
+      case 'important':
+        return <ImportantWorkspace
+          key={selfInfo?.wxid + ':' + String(isDatabaseConnected)}
+          contacts={contacts}
+          start={inboxStart}
+          configure={configureMonitor}
+          jump={openImportantMessage}
+          manage={() => { handlePageChange('extensions');setMonitorPage('inbox') }}
+        />
+      case 'review':
+        return (
+          <Review
+            key={selectedContact?.md5}
+            contact={selectedContact}
+            ready={isDatabaseConnected}
+            onArchive={() => handlePageChange('archive')}
+            onAISettings={() => handlePageChange('ai-config')}
+            modelLabel={
+              aiModelConfig.configured
+                ? [aiModelConfig.providerName, aiModelConfig.modelName || aiModelConfig.model]
+                    .filter(Boolean)
+                    .join(' / ')
+                : '尚未配置'
+            }
+          />
+        )
       case 'archive':
         return renderArchiveWorkspace()
-      case 'report':
-        return renderReportWorkspace()
-      case 'exit-monitor':
-        return (
-          <GroupExitMonitorWorkspace
-            dbReady={isDatabaseConnected}
-            contacts={contacts}
-            onOpenSendSettings={openWechatSendSettings}
-            openViewRequest={exitMonitorOpenViewRequest}
-            onOpenViewRequestHandled={() => setExitMonitorOpenViewRequest(null)}
-            onOpenLeaveNotificationAutomation={openLeaveNotificationAutomation}
-          />
-        )
+      case 'complaint':
       case 'automation':
-        return (
-          <AutomationWorkspace
-            dbReady={isDatabaseConnected}
-            onOpenSendSettings={openWechatSendSettings}
-            onOpenExitMonitorGroups={openExitMonitorGroups}
-            openRuleRequest={automationOpenRuleRequest}
-            onOpenModelSettings={openModelSettings}
-            onOpenAgentHub={openAgentHub}
-            onOpenExtension={openExtensionDeepLink}
-          />
-        )
-      case 'agent-hub':
-        return <AgentHubWorkspace selfInfo={selfInfo} />
+        return <SummaryCenter key={activePage+String(selfInfo?.wxid)} initialGroup={summaryGroup} schedule={activePage==='automation'} navigate={handlePageChange}/>
+      case 'push':
+        return <PushPage key={selfInfo?.wxid} ready={isDatabaseConnected} />
+      case 'logs':
+        return <RunCenter key={selfInfo?.wxid} />
       case 'extensions':
-        return (
-          <ExtensionWorkspace
-            deepLink={extensionDeepLink}
-            onConsumeDeepLink={() => setExtensionDeepLink(null)}
-            onOpenSendSettings={openWechatSendSettings}
-          />
-        )
+        return <MonitorPage key={monitorPage} page={monitorPage} back={()=>openInbox({filter:'all'})} />
       case 'api':
         return (
           <ApiWorkspace
@@ -2178,9 +1607,16 @@ function App(): React.ReactElement {
             onOpenSettings={openSettings}
           />
         )
+      case 'ai-config':
+        if(modelPage)return <ModelPage back={()=>setModelPage(false)} onNotice={setReportNotice} onChange={setAiModelConfig} />
+        return <RoleWorkspace onModel={openModelSettings} model={aiModelConfig.configured
+          ? aiModelConfig.modelName || aiModelConfig.model || '已配置'
+          : '尚未配置'} />
       case 'settings':
         return (
           <SettingsWorkspace
+            onOpenGuide={openFirstUseGuide}
+            onApi={() => handlePageChange('api')}
             selectedCategory={settingsCategory}
             onCategoryChange={setSettingsCategory}
             selfInfo={selfInfo}
@@ -2193,59 +1629,16 @@ function App(): React.ReactElement {
             onContactsChange={setContacts}
             onFilteredContactsChange={setFilteredContacts}
             onReturnToLogin={handleReturnToLogin}
-            onAIRuntimeChange={(config: AIRuntimeModelConfig) => {
-              setAiModelConfig(config)
-              void Promise.all([
-                window.api.getAIVisionRuntimeConfig(),
-                window.api.listAIProviders()
-              ])
-                .then(([visionRuntime, providerList]) => {
-                  const providers = providerList.success ? providerList.providers : []
-                  const textChoices = reportModelChoices(providers, 'chat')
-                  const visionChoices = reportModelChoices(providers, 'vision')
-                  setReportTextModelOptions(textChoices)
-                  setReportVisionModelOptions(visionChoices)
-                  setReportTextModelConfig(
-                    (current) =>
-                      selectReportModel(
-                        textChoices,
-                        REPORT_TEXT_MODEL_STORAGE_KEY,
-                        current.configured ? current : config
-                      ) || config
-                  )
-                  setAiVisionModelConfig((current) =>
-                    selectReportModel(
-                      visionChoices,
-                      REPORT_VISION_MODEL_STORAGE_KEY,
-                      current || visionRuntime
-                    )
-                  )
-                })
-                .catch(() => undefined)
-            }}
+            onAIRuntimeChange={setAiModelConfig}
             onNotice={setReportNotice}
             onOpenSettings={openSettings}
-            onOpenTextToSpeechSettings={openTextToSpeechSettings}
             onAppearanceChange={handleAppearanceChange}
             onSwitchAccount={handleSwitchAccount}
           />
         )
-      case 'search':
-        return (
-          <AISearchWorkspace
-            contacts={contacts}
-            selectedContact={selectedContact}
-            dbReady={isDatabaseConnected}
-            aiModelConfig={aiModelConfig}
-            onSelectContact={(contact) => void handleSelectContact(contact)}
-            onOpenEvidence={(evidence) => void handleOpenSearchEvidence(evidence)}
-            onOpenAISettings={openModelSettings}
-            onNotice={setReportNotice}
-          />
-        )
       case 'export':
         return (
-          <ExportWorkspace
+          <ExportCenter
             contacts={contacts}
             initialContact={selectedContact}
             selfInfo={selfInfo}
@@ -2429,14 +1822,10 @@ function App(): React.ReactElement {
       dbReady={isDatabaseConnected}
       dbConnecting={isDatabaseConnecting}
       onPageChange={handlePageChange}
-      activePinnedExtensionId={pinnedExtensionPage?.extensionId ?? null}
-      onOpenPinnedExtension={openPinnedExtensionNav}
       onOpenSettings={openSettings}
-      onOpenGuide={openFirstUseGuide}
       appearanceTheme={appearanceSettings.theme}
       compactMode={appearanceSettings.compactMode}
     >
-      <AppUpdatePrompt onDownloadStart={openUpdateSettings} onNotice={setReportNotice} />
       {showFirstUseWelcome && (
         <FirstUseWelcome
           onDismiss={dismissFirstUseWelcome}
@@ -2445,7 +1834,9 @@ function App(): React.ReactElement {
           onOpenAISettings={openFirstUseAISettings}
         />
       )}
-      {renderCurrentWorkspace()}
+      <ImportantJumpContext.Provider value={openImportantMessage}>
+        {renderCurrentWorkspace()}
+      </ImportantJumpContext.Provider>
     </AppShell>
   )
 }

@@ -1,6 +1,5 @@
 import {
   BUILTIN_DAILY_REPORT_RULE_ID,
-  BUILTIN_LEAVE_NOTIFICATION_RULE_ID,
   calculateNextRunAt,
   type AutomationExecution,
   type AutomationRule,
@@ -16,12 +15,7 @@ import type {
   AgentAutomationValidationResult,
   ApplicationCapabilities
 } from '../../shared/agent-api/contracts'
-import type {
-  AgentGroupExitMonitorEvent,
-  AgentGroupExitMonitorState
-} from '../../shared/agent-api/group-exit-monitor'
 import type { AgentGroupMemberStats } from '../../shared/agent-api/group-stats'
-import type { GroupExitMonitorEvent } from '../../shared/group-exit-monitor'
 import type { GroupMemberStatsQuery, GroupMemberStatsResult } from '../../shared/group-stats'
 import type { Contact } from '../../shared/types'
 import type { PersonalWechatSendCapability } from '../../shared/personal-wechat'
@@ -34,32 +28,6 @@ type AutomationRuleStoreApi = Pick<
 >
 type AutomationExecutionLogApi = Pick<AutomationExecutionLogService, 'list'>
 type RuleScope = 'any' | 'person' | 'group'
-
-type GroupExitMonitorStateSource = {
-  enabled: boolean
-  running: boolean
-  monitoredRoomIds?: string[]
-  nativeMonitorActive?: boolean
-  monitoredGroupCount?: number
-  monitorSelectionConfigured?: boolean
-  lastCheckedAt?: number
-  lastReadAt?: number
-  unreadCount?: number
-  totalEventCount?: number
-  events?: GroupExitMonitorEvent[]
-}
-
-type GroupExitMonitorConfiguration = {
-  enabled?: boolean
-  monitoredRoomIds?: string[]
-}
-
-type GroupExitMonitorEventQuery = {
-  roomId?: string
-  sinceMs?: number
-  untilMs?: number
-  limit?: number
-}
 
 export class LocalAgentApiError extends Error {
   constructor(
@@ -79,20 +47,12 @@ export interface LocalAgentApiDependencies {
   listContacts: () => Promise<Contact[]>
   isDatabaseReady: () => boolean
   getVersion: () => string
-  getPersonalWechatCapability: () => Promise<PersonalWechatSendCapability>
+  getPersonalWechatCapability: () => Promise<Pick<PersonalWechatSendCapability, 'supported' | 'ready' | 'status' | 'capabilities'>>
   getAgentHubStatus: () => { connector: string }
-  getGroupExitMonitorState: () => GroupExitMonitorStateSource
-  /** Preferred atomic monitor configuration operation. */
-  configureGroupExitMonitor?: (
-    configuration: GroupExitMonitorConfiguration
-  ) => Promise<GroupExitMonitorStateSource> | GroupExitMonitorStateSource
-  setGroupExitMonitorRoomIds?: (roomIds: string[]) => Promise<GroupExitMonitorStateSource>
-  setGroupExitMonitorEnabled?: (enabled: boolean) => Promise<GroupExitMonitorStateSource>
-  listGroupExitMonitorEvents?: (query: GroupExitMonitorEventQuery) => GroupExitMonitorEvent[]
   getGroupMemberStats?: (query: GroupMemberStatsQuery) => Promise<GroupMemberStatsResult>
 }
 
-const RULE_TYPES: AutomationRuleType[] = ['daily_report', 'scheduled_report', 'leave_notification']
+const RULE_TYPES: AutomationRuleType[] = ['daily_report', 'scheduled_report']
 const EXECUTION_STATUSES: AutomationExecution['status'][] = ['running', 'success', 'failed']
 const UPDATE_FIELDS = new Set([
   'name',
@@ -102,7 +62,6 @@ const UPDATE_FIELDS = new Set([
   'actions',
   'cooldownSeconds',
   'replyDelaySeconds',
-  'leaveNotification',
   'scheduledReport'
 ])
 
@@ -123,9 +82,6 @@ function toDraft(rule: AutomationRule): AutomationRuleDraft {
     actions: structuredClone(rule.actions),
     cooldownSeconds: rule.cooldownSeconds,
     replyDelaySeconds: rule.replyDelaySeconds,
-    ...(rule.leaveNotification
-      ? { leaveNotification: structuredClone(rule.leaveNotification) }
-      : {}),
     ...(rule.scheduledReport ? { scheduledReport: structuredClone(rule.scheduledReport) } : {})
   }
 }
@@ -137,17 +93,6 @@ function deepMergeDraft(
   const next: Record<string, unknown> = { ...current, ...patch, enabled: false }
   if (patch.conditions !== undefined) {
     next.conditions = { ...current.conditions, ...record(patch.conditions) }
-  }
-  if (patch.leaveNotification !== undefined && current.leaveNotification) {
-    const leavePatch = record(patch.leaveNotification) || {}
-    next.leaveNotification = {
-      ...current.leaveNotification,
-      ...leavePatch,
-      ...(leavePatch.target !== undefined ? { target: leavePatch.target } : {})
-    }
-    if (record(leavePatch.target)?.type !== undefined) {
-      delete (next.leaveNotification as Record<string, unknown>).targetNeedsReview
-    }
   }
   if (patch.scheduledReport !== undefined && current.scheduledReport) {
     const schedulePatch = record(patch.scheduledReport) || {}
@@ -186,7 +131,6 @@ export class LocalAgentApiService {
   async getCapabilities(): Promise<ApplicationCapabilities> {
     const databaseReady = this.deps.isDatabaseReady()
     const hub = this.deps.getAgentHubStatus()
-    const monitor = this.deps.getGroupExitMonitorState()
     let personal: Pick<
       PersonalWechatSendCapability,
       'supported' | 'ready' | 'status' | 'capabilities'
@@ -227,24 +171,6 @@ export class LocalAgentApiService {
           'executions'
         ]
       },
-      groupExitMonitor: {
-        supported: true,
-        available: databaseReady && monitor.running,
-        operations: [
-          'read_state',
-          'configure_scope',
-          'enable',
-          'disable',
-          'list_events'
-        ],
-        ...(!databaseReady
-          ? { reason: 'database_not_ready' }
-          : !monitor.enabled
-            ? { reason: 'disabled' }
-            : !monitor.running
-              ? { reason: 'not_running' }
-              : {})
-      },
       groupStats: {
         supported: true,
         available: databaseReady,
@@ -269,165 +195,6 @@ export class LocalAgentApiService {
     }
   }
 
-  getGroupExitMonitorState(): AgentGroupExitMonitorState {
-    const state = this.deps.getGroupExitMonitorState()
-    return {
-      enabled: state.enabled === true,
-      running: state.running === true,
-      nativeMonitorActive: state.nativeMonitorActive === true,
-      monitoredConversationIds: [...(state.monitoredRoomIds || [])],
-      monitoredGroupCount: Number.isFinite(state.monitoredGroupCount)
-        ? Number(state.monitoredGroupCount)
-        : state.monitoredRoomIds?.length || 0,
-      monitorSelectionConfigured: state.monitorSelectionConfigured !== false,
-      lastCheckedAt: toIsoTimestamp(state.lastCheckedAt),
-      lastReadAt: toIsoTimestamp(state.lastReadAt),
-      eventCount: Number.isFinite(state.totalEventCount)
-        ? Number(state.totalEventCount)
-        : state.events?.length || 0,
-      unreadCount: Number.isFinite(state.unreadCount) ? Number(state.unreadCount) : 0
-    }
-  }
-
-  async updateGroupExitMonitor(input: unknown): Promise<AgentGroupExitMonitorState> {
-    const patch = record(input)
-    if (!patch) {
-      throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', '请求体必须是 JSON 对象')
-    }
-    const keys = Object.keys(patch)
-    const allowed = new Set(['enabled', 'monitoredConversationIds'])
-    const unknown = keys.find((key) => !allowed.has(key))
-    if (unknown) {
-      throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', `不支持字段：${unknown}`)
-    }
-    if (keys.length === 0) {
-      throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', '至少提供 enabled 或 monitoredConversationIds')
-    }
-
-    const enabled = patch.enabled
-    if (enabled !== undefined && typeof enabled !== 'boolean') {
-      throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', 'enabled 必须是布尔值')
-    }
-
-    let monitoredRoomIds: string[] | undefined
-    if (patch.monitoredConversationIds !== undefined) {
-      if (!Array.isArray(patch.monitoredConversationIds)) {
-        throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', 'monitoredConversationIds 必须是数组')
-      }
-      monitoredRoomIds = []
-      const seen = new Set<string>()
-      for (const value of patch.monitoredConversationIds) {
-        if (typeof value !== 'string' || !value.trim()) {
-          throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', '监控群 ID 不能为空')
-        }
-        const roomId = value.trim()
-        if (seen.has(roomId)) {
-          throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', `监控群 ID 重复：${roomId}`)
-        }
-        if (!roomId.endsWith('@chatroom') || roomId.includes('/') || roomId.includes('\\')) {
-          throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', `无效的群会话 ID：${roomId}`)
-        }
-        seen.add(roomId)
-        monitoredRoomIds.push(roomId)
-      }
-    }
-
-    if (!this.deps.isDatabaseReady()) {
-      throw new LocalAgentApiError(409, 'DATABASE_NOT_READY', '数据库未就绪，无法修改退群监控配置')
-    }
-    if (monitoredRoomIds !== undefined) {
-      const contacts = await this.deps.listContacts()
-      const groups = new Set(
-        contacts
-          .filter((contact) => contact.type === 'group')
-          .map((contact) => contact.m_nsUsrName)
-      )
-      const missing = monitoredRoomIds.find((roomId) => !groups.has(roomId))
-      if (missing) {
-        throw new LocalAgentApiError(
-          422,
-          'VALIDATION_FAILED',
-          `监控群不存在或不是群联系人：${missing}`,
-          [{ path: 'monitoredConversationIds', code: 'group_not_found', message: missing }]
-        )
-      }
-    }
-
-    const configuration: GroupExitMonitorConfiguration = {
-      ...(enabled !== undefined ? { enabled } : {}),
-      ...(monitoredRoomIds !== undefined ? { monitoredRoomIds } : {})
-    }
-    let nextState: GroupExitMonitorStateSource | undefined
-    if (this.deps.configureGroupExitMonitor) {
-      nextState = await this.deps.configureGroupExitMonitor(configuration)
-    } else {
-      // Test adapters and older embedders may only expose the two primitive operations.
-      // All validation is complete before this fallback starts mutating state.
-      const previous = this.deps.getGroupExitMonitorState()
-      try {
-        if (monitoredRoomIds !== undefined) {
-          if (!this.deps.setGroupExitMonitorRoomIds) {
-            throw new LocalAgentApiError(503, 'CAPABILITY_UNAVAILABLE', '退群监控配置能力尚未就绪')
-          }
-          nextState = await this.deps.setGroupExitMonitorRoomIds(monitoredRoomIds)
-        }
-        if (enabled !== undefined) {
-          if (!this.deps.setGroupExitMonitorEnabled) {
-            throw new LocalAgentApiError(503, 'CAPABILITY_UNAVAILABLE', '退群监控配置能力尚未就绪')
-          }
-          nextState = await this.deps.setGroupExitMonitorEnabled(enabled)
-        }
-      } catch (error) {
-        // Best-effort rollback for legacy adapters. Production uses the atomic operation above.
-        try {
-          if (monitoredRoomIds !== undefined && this.deps.setGroupExitMonitorRoomIds) {
-            await this.deps.setGroupExitMonitorRoomIds(previous.monitoredRoomIds || [])
-          }
-          if (enabled !== undefined && this.deps.setGroupExitMonitorEnabled) {
-            await this.deps.setGroupExitMonitorEnabled(previous.enabled)
-          }
-        } catch {
-          // Preserve the original error; an adapter that cannot roll back is non-atomic by definition.
-        }
-        throw error
-      }
-    }
-    return this.toGroupExitMonitorState(nextState || this.deps.getGroupExitMonitorState())
-  }
-
-  listGroupExitMonitorEvents(query: URLSearchParams): {
-    count: number
-    events: AgentGroupExitMonitorEvent[]
-  } {
-    if (!this.deps.listGroupExitMonitorEvents) {
-      throw new LocalAgentApiError(503, 'CAPABILITY_UNAVAILABLE', '退群事件查询能力尚未就绪')
-    }
-    const rawConversationId = query.get('conversationId')
-    let roomId: string | undefined
-    if (rawConversationId !== null) {
-      roomId = rawConversationId.trim()
-      if (!roomId || !roomId.endsWith('@chatroom') || roomId.includes('/') || roomId.includes('\\')) {
-        throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', 'conversationId 必须是有效的群会话 ID')
-      }
-    }
-    const since = this.parseDateFilter(query.get('since'), 'since')
-    const until = this.parseDateFilter(query.get('until'), 'until')
-    if (since !== undefined && until !== undefined && since > until) {
-      throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', 'since 不能晚于 until')
-    }
-    const rawLimit = query.get('limit')
-    const limit = rawLimit === null ? 50 : Number(rawLimit)
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-      throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', 'limit 必须是 1 到 200 之间的整数')
-    }
-    const events = this.deps
-      .listGroupExitMonitorEvents({ roomId, sinceMs: since, untilMs: until, limit })
-      .slice()
-      .sort((left, right) => left.detectedAt - right.detectedAt)
-      .map((event) => this.toAgentGroupExitEvent(event))
-    return { count: events.length, events }
-  }
-
   async getGroupMemberStats(
     conversationId: string,
     query: URLSearchParams
@@ -436,7 +203,11 @@ export class LocalAgentApiService {
       throw new LocalAgentApiError(409, 'DATABASE_NOT_READY', '数据库未就绪，无法查询群员统计')
     }
     const normalizedConversationId = conversationId.trim()
-    if (!normalizedConversationId || normalizedConversationId.includes('/') || normalizedConversationId.includes('\\')) {
+    if (
+      !normalizedConversationId ||
+      normalizedConversationId.includes('/') ||
+      normalizedConversationId.includes('\\')
+    ) {
       throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', 'conversationId 格式无效')
     }
     const start = this.parseDateFilter(query.get('start'), 'start')
@@ -461,7 +232,11 @@ export class LocalAgentApiService {
       throw new LocalAgentApiError(422, 'NOT_GROUP_CONVERSATION', 'conversationId 不是群会话')
     }
     if (!isGroupSession(contact.m_nsUsrName)) {
-      throw new LocalAgentApiError(422, 'NOT_GROUP_CONVERSATION', 'conversationId 不是有效的群会话 ID')
+      throw new LocalAgentApiError(
+        422,
+        'NOT_GROUP_CONVERSATION',
+        'conversationId 不是有效的群会话 ID'
+      )
     }
     if (!this.deps.getGroupMemberStats) {
       throw new LocalAgentApiError(503, 'CAPABILITY_UNAVAILABLE', '群员统计能力尚未就绪')
@@ -533,10 +308,6 @@ export class LocalAgentApiService {
   }
 
   async createAutomation(input: unknown): Promise<unknown> {
-    const raw = record(input)
-    if (raw?.ruleType === 'leave_notification') {
-      throw new LocalAgentApiError(409, 'SINGLETON_RULE', '退群通知是系统单例规则，请修改现有规则')
-    }
     const validation = await this.validateAutomation(input)
     if (!validation.valid || !validation.normalized) {
       throw new LocalAgentApiError(
@@ -572,7 +343,7 @@ export class LocalAgentApiService {
         throw new LocalAgentApiError(400, 'INVALID_ARGUMENT', `不支持字段：${key}`)
       }
     }
-    for (const configKey of ['leaveNotification', 'scheduledReport']) {
+    for (const configKey of ['scheduledReport']) {
       if (Object.hasOwn(record(patch[configKey]) || {}, 'targetNeedsReview')) {
         throw new LocalAgentApiError(
           400,
@@ -631,14 +402,11 @@ export class LocalAgentApiService {
   }
 
   async deleteAutomation(id: string): Promise<{ deletedId: string }> {
-    if (id === BUILTIN_DAILY_REPORT_RULE_ID || id === BUILTIN_LEAVE_NOTIFICATION_RULE_ID) {
+    if (id === BUILTIN_DAILY_REPORT_RULE_ID) {
       throw new LocalAgentApiError(409, 'PROTECTED_RULE', '系统内置自动化规则不能删除')
     }
     const rule = this.deps.automationRuleStore.getRule(id)
     if (!rule) throw new LocalAgentApiError(404, 'NOT_FOUND', '未找到自动化规则')
-    if (rule.ruleType === 'leave_notification') {
-      throw new LocalAgentApiError(409, 'PROTECTED_RULE', '退群通知是系统单例规则，不能删除')
-    }
     const deleted = this.deps.automationRuleStore.deleteRule(id)
     if (!deleted) throw new LocalAgentApiError(404, 'NOT_FOUND', '未找到自动化规则')
     return { deletedId: id }
@@ -677,45 +445,10 @@ export class LocalAgentApiService {
     return { count: executions.length, executions }
   }
 
-  private toGroupExitMonitorState(state: GroupExitMonitorStateSource): AgentGroupExitMonitorState {
-    const eventCount = Number.isFinite(state.totalEventCount)
-      ? Number(state.totalEventCount)
-      : state.events?.length || 0
-    return {
-      enabled: state.enabled === true,
-      running: state.running === true,
-      nativeMonitorActive: state.nativeMonitorActive === true,
-      monitoredConversationIds: [...(state.monitoredRoomIds || [])],
-      monitoredGroupCount: Number.isFinite(state.monitoredGroupCount)
-        ? Number(state.monitoredGroupCount)
-        : state.monitoredRoomIds?.length || 0,
-      monitorSelectionConfigured: state.monitorSelectionConfigured !== false,
-      lastCheckedAt: toIsoTimestamp(state.lastCheckedAt),
-      lastReadAt: toIsoTimestamp(state.lastReadAt),
-      eventCount,
-      unreadCount: Number.isFinite(state.unreadCount) ? Number(state.unreadCount) : 0
-    }
-  }
-
-  private toAgentGroupExitEvent(event: GroupExitMonitorEvent): AgentGroupExitMonitorEvent {
-    return {
-      eventId: event.id,
-      conversationId: event.roomId,
-      groupName: event.groupName,
-      memberId: event.memberWxid,
-      memberName: event.memberName,
-      wechatName: event.wechatName || '',
-      groupRemark: event.groupRemark || '',
-      contactRemark: event.contactRemark || '',
-      previousCount: event.previousCount,
-      currentCount: event.currentCount,
-      delta: event.delta,
-      message: event.message,
-      detectedAt: new Date(event.detectedAt).toISOString()
-    }
-  }
-
-  private toAgentGroupMemberStats(contact: Contact, result: GroupMemberStatsResult): AgentGroupMemberStats {
+  private toAgentGroupMemberStats(
+    contact: Contact,
+    result: GroupMemberStatsResult
+  ): AgentGroupMemberStats {
     const conversationName =
       contact.m_nsNickName || contact.remark || contact.wechatNickname || contact.m_nsUsrName
     return {
@@ -745,8 +478,7 @@ export class LocalAgentApiService {
       limitations: [...result.limitations],
       unattributedMessages: result.unattributedMessages,
       excludedSystemMessages: result.excludedSystemMessages,
-      firstMessageAt:
-        toIsoTimestamp(result.firstMessageTime ?? undefined)
+      firstMessageAt: toIsoTimestamp(result.firstMessageTime ?? undefined)
     }
   }
 
@@ -791,10 +523,7 @@ export class LocalAgentApiService {
   ): Promise<boolean> {
     const needsContacts =
       (draft.ruleType === 'daily_report' && draft.conditions.conversationIds.length > 0) ||
-      draft.ruleType === 'scheduled_report' ||
-      (draft.ruleType === 'leave_notification' &&
-        (draft.leaveNotification?.target.type === 'contact' ||
-          (draft.leaveNotification?.notifyRoomIds.length ?? 0) > 0))
+      draft.ruleType === 'scheduled_report'
     if (!needsContacts) return true
     if (!this.deps.isDatabaseReady()) {
       issues.push({
@@ -882,22 +611,6 @@ export class LocalAgentApiService {
       }
     }
 
-    if (draft.ruleType === 'leave_notification' && draft.leaveNotification) {
-      if (draft.leaveNotification.target.type === 'contact') {
-        const target = resolve(
-          draft.leaveNotification.target.contactId || '',
-          'person',
-          'leaveNotification.target.contactId'
-        )
-        if (target) draft.leaveNotification.target.contactId = stableId(target)
-      }
-      const ids: string[] = []
-      for (const [index, query] of draft.leaveNotification.notifyRoomIds.entries()) {
-        const group = resolve(query, 'group', `leaveNotification.notifyRoomIds[${index}]`)
-        if (group) ids.push(group.m_nsUsrName)
-      }
-      draft.leaveNotification.notifyRoomIds = ids
-    }
     return resolved
   }
 
@@ -929,9 +642,6 @@ export class LocalAgentApiService {
         delete copy.scheduledReport.lastRunAt
         delete copy.scheduledReport.lastScheduledSlot
       }
-      if (copy.ruleType === 'leave_notification' && copy.leaveNotification) {
-        copy.requiresReview = copy.leaveNotification.targetNeedsReview === true
-      }
       return copy
     })
   }
@@ -944,18 +654,6 @@ export class LocalAgentApiService {
         sendsWechatMessage: true,
         sourceConversationId: config.report.sourceConversationId,
         target: config.target
-      }
-    }
-    if (draft.ruleType === 'leave_notification' && draft.leaveNotification) {
-      return {
-        sendsWechatMessage: true,
-        monitorScope: 'configured_in_group_exit_monitor',
-        notificationScope: draft.leaveNotification.notifyScope,
-        notificationRoomIds:
-          draft.leaveNotification.notifyScope === 'selected'
-            ? draft.leaveNotification.notifyRoomIds
-            : undefined,
-        target: draft.leaveNotification.target
       }
     }
     return {

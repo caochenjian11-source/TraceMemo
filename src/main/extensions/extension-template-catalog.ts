@@ -325,7 +325,7 @@ export class ExtensionTemplateCatalog {
     const externalScript = requires.externalScript
     if (externalScript) {
       const spec = typeof externalScript === 'object' ? externalScript : null
-      const relative = spec?.path ?? 'scripts/douyin.py'
+      const relative = spec?.path ?? 'scripts/parser.py'
       if (!record) {
         checks.push({
           id: 'externalScript',
@@ -347,7 +347,7 @@ export class ExtensionTemplateCatalog {
           blocking: spec?.required !== false,
           detail: exists(scriptPath)
             ? '已找到解析脚本'
-            : spec?.reason || '缺少解析脚本，模板暂时无法处理视频'
+            : spec?.reason || '缺少所需的外部脚本'
         })
       }
     }

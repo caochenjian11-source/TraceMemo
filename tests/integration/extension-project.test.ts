@@ -93,7 +93,7 @@ function createManager(): {
   const children: FakeChild[] = []
   const manager = new ExtensionManager({
     paths,
-    appVersion: '2.6.0',
+    appVersion: '2.7.3',
     secretCipher: {
       isAvailable: () => true,
       encrypt: (plain: string) => Buffer.from(plain, 'utf8'),
@@ -134,7 +134,7 @@ async function tick(): Promise<void> {
 
 /** 模板随仓库演进，断言不锁死具体版本号。 */
 const TEMPLATE_VERSION = fs.readJsonSync(
-  path.join(process.cwd(), 'examples/extensions/keyword-bot/manifest.json')
+  path.join(process.cwd(), 'examples/extensions/smart-monitor/manifest.json')
 ).version as string
 
 /** 用同一份 examples 生成 1.1.0 的模板，用于「有新版本」的场景。 */
@@ -142,7 +142,7 @@ function rebuildTemplates(version: string): void {
   const work = tempRoot()
   const sourceRoot = path.join(work, 'examples')
   fs.copySync(path.join(process.cwd(), 'examples/extensions'), sourceRoot)
-  const manifestPath = path.join(sourceRoot, 'keyword-bot/manifest.json')
+  const manifestPath = path.join(sourceRoot, 'smart-monitor/manifest.json')
   const manifest = fs.readJsonSync(manifestPath)
   fs.writeJsonSync(manifestPath, { ...manifest, version })
   buildTemplates({
@@ -175,7 +175,7 @@ describe('从模板创建独立项目', { timeout: 20_000 }, () => {
     await manager.initialize()
     const target = path.join(tempRoot(), 'persona-bot')
 
-    const result = await manager.createProjectFromTemplate('keyword-bot', target, {
+    const result = await manager.createProjectFromTemplate('smart-monitor', target, {
       extensionId: 'com.acme.persona-bot',
       name: '我的机器人'
     })
@@ -186,10 +186,10 @@ describe('从模板创建独立项目', { timeout: 20_000 }, () => {
     expect(manifest.id).toBe('com.acme.persona-bot')
     expect(manifest.name).toBe('我的机器人')
 
-    const appJs = fs.readFileSync(path.join(target, 'ui', 'app.js'), 'utf8')
+    const appJs = fs.readFileSync(path.join(target, 'ui', 'bridge.js'), 'utf8')
     expect(appJs).toContain("'com.acme.persona-bot'")
-    expect(appJs).not.toContain('com.example.keyword-bot')
-    expect(result.rewrittenFiles).toContain('ui/app.js')
+    expect(appJs).not.toContain('com.example.smart-monitor')
+    expect(result.rewrittenFiles).toContain('ui/bridge.js')
     // 不复制任何用户数据。
     expect(fs.existsSync(path.join(target, 'storage.json'))).toBe(false)
   })
@@ -201,7 +201,7 @@ describe('从模板创建独立项目', { timeout: 20_000 }, () => {
     fs.ensureDirSync(target)
     fs.writeFileSync(path.join(target, 'keep.txt'), 'user data')
 
-    const result = await manager.createProjectFromTemplate('keyword-bot', target, {
+    const result = await manager.createProjectFromTemplate('smart-monitor', target, {
       extensionId: 'com.acme.blocked'
     })
     expect(result.success).toBe(false)
@@ -214,26 +214,12 @@ describe('从模板创建独立项目', { timeout: 20_000 }, () => {
     const { manager } = createManager()
     await manager.initialize()
     const result = await manager.createProjectFromTemplate(
-      'keyword-bot',
+      'smart-monitor',
       path.join(tempRoot(), 'same-id'),
-      { extensionId: 'com.example.keyword-bot' }
+      { extensionId: 'com.example.smart-monitor' }
     )
     expect(result.success).toBe(false)
     expect(result.error?.code).toBe('INVALID_REQUEST')
-  })
-
-  it('抖音模板生成的项目保留外部依赖说明', async () => {
-    const { manager } = createManager()
-    await manager.initialize()
-    const target = path.join(tempRoot(), 'douyin-dev')
-    const result = await manager.createProjectFromTemplate('douyin-sender', target, {
-      extensionId: 'com.acme.douyin-dev'
-    })
-    expect(result.success).toBe(true)
-    // 解析脚本不在项目里：这是设计，不是缺陷。
-    expect(fs.existsSync(path.join(target, 'scripts', 'douyin.py'))).toBe(false)
-    const appJs = fs.readFileSync(path.join(target, 'ui', 'app.js'), 'utf8')
-    expect(appJs).not.toContain('com.example.douyin-sender')
   })
 })
 
@@ -241,30 +227,30 @@ describe('本地改动检测', { timeout: 20_000 }, () => {
   it('未修改的模板允许更新，并刷新指纹', async () => {
     const { manager } = createManager()
     await manager.initialize()
-    await manager.installTemplate('keyword-bot')
-    const before = manager.get('com.example.keyword-bot')
+    await manager.installTemplate('smart-monitor')
+    const before = manager.get('com.example.smart-monitor')
     expect(before?.version).toBe(TEMPLATE_VERSION)
 
     rebuildTemplates('1.2.0')
     const restarted = createManager()
     await restarted.manager.initialize()
-    const upgraded = await restarted.manager.installTemplate('keyword-bot')
+    const upgraded = await restarted.manager.installTemplate('smart-monitor')
     expect(upgraded.success).toBe(true)
-    expect(restarted.manager.get('com.example.keyword-bot')?.version).toBe('1.2.0')
+    expect(restarted.manager.get('com.example.smart-monitor')?.version).toBe('1.2.0')
   })
 
   it('改过后台 JS 后阻止更新，并给出导出建议', async () => {
     const { manager, paths } = createManager()
     await manager.initialize()
-    await manager.installTemplate('keyword-bot')
+    await manager.installTemplate('smart-monitor')
 
-    const target = path.join(paths.installDir('com.example.keyword-bot'), 'background', 'index.js')
+    const target = path.join(paths.installDir('com.example.smart-monitor'), 'background', 'index.js')
     fs.appendFileSync(target, '\n// 用户自己的改动\n')
 
     rebuildTemplates('1.2.0')
     const restarted = createManager()
     await restarted.manager.initialize()
-    const upgraded = await restarted.manager.installTemplate('keyword-bot')
+    const upgraded = await restarted.manager.installTemplate('smart-monitor')
 
     expect(upgraded.success).toBe(false)
     expect(upgraded.error?.code).toBe('EXTENSION_MODIFIED_LOCALLY')
@@ -272,7 +258,7 @@ describe('本地改动检测', { timeout: 20_000 }, () => {
     // 代码保持用户改动后的样子。
     expect(
       fs.readFileSync(
-        path.join(paths.installDir('com.example.keyword-bot'), 'background', 'index.js'),
+        path.join(paths.installDir('com.example.smart-monitor'), 'background', 'index.js'),
         'utf8'
       )
     ).toContain('用户自己的改动')
@@ -281,26 +267,26 @@ describe('本地改动检测', { timeout: 20_000 }, () => {
   it('新增或删除文件同样被判为已修改', async () => {
     const { manager, paths } = createManager()
     await manager.initialize()
-    await manager.installTemplate('keyword-bot')
-    fs.writeFileSync(path.join(paths.installDir('com.example.keyword-bot'), 'extra.js'), '// x')
+    await manager.installTemplate('smart-monitor')
+    fs.writeFileSync(path.join(paths.installDir('com.example.smart-monitor'), 'extra.js'), '// x')
 
     rebuildTemplates('1.2.0')
     const restarted = createManager()
     await restarted.manager.initialize()
-    const added = await restarted.manager.installTemplate('keyword-bot')
+    const added = await restarted.manager.installTemplate('smart-monitor')
     expect(added.error?.code).toBe('EXTENSION_MODIFIED_LOCALLY')
 
-    fs.removeSync(path.join(paths.installDir('com.example.keyword-bot'), 'extra.js'))
-    fs.removeSync(path.join(paths.installDir('com.example.keyword-bot'), 'lib', 'matcher.js'))
-    const removed = await restarted.manager.installTemplate('keyword-bot')
+    fs.removeSync(path.join(paths.installDir('com.example.smart-monitor'), 'extra.js'))
+    fs.removeSync(path.join(paths.installDir('com.example.smart-monitor'), 'ui', 'common.js'))
+    const removed = await restarted.manager.installTemplate('smart-monitor')
     expect(removed.error?.code).toBe('EXTENSION_MODIFIED_LOCALLY')
   })
 
   it('只改扩展配置不影响更新', async () => {
     const { manager } = createManager()
     await manager.initialize()
-    await manager.installTemplate('keyword-bot')
-    await manager.pageRequest('com.example.keyword-bot', 'storage.set', {
+    await manager.installTemplate('smart-monitor')
+    await manager.pageRequest('com.example.smart-monitor', 'storage.set', {
       key: 'rules',
       value: [{ id: 'r1' }]
     })
@@ -308,11 +294,11 @@ describe('本地改动检测', { timeout: 20_000 }, () => {
     rebuildTemplates('1.2.0')
     const restarted = createManager()
     await restarted.manager.initialize()
-    const upgraded = await restarted.manager.installTemplate('keyword-bot')
+    const upgraded = await restarted.manager.installTemplate('smart-monitor')
     expect(upgraded.success).toBe(true)
     expect(
       (
-        await restarted.manager.pageRequest('com.example.keyword-bot', 'storage.get', {
+        await restarted.manager.pageRequest('com.example.smart-monitor', 'storage.get', {
           key: 'rules'
         })
       ).result
@@ -322,7 +308,7 @@ describe('本地改动检测', { timeout: 20_000 }, () => {
   it('缺少指纹的历史记录保守拒绝更新', async () => {
     const { manager, paths } = createManager()
     await manager.initialize()
-    await manager.installTemplate('keyword-bot')
+    await manager.installTemplate('smart-monitor')
     // 模拟 M2 时代装下的记录：没有指纹字段。
     const registry = fs.readJsonSync(paths.registryFile)
     delete registry.extensions[0].installedCodeDigest
@@ -331,7 +317,7 @@ describe('本地改动检测', { timeout: 20_000 }, () => {
     rebuildTemplates('1.2.0')
     const restarted = createManager()
     await restarted.manager.initialize()
-    const upgraded = await restarted.manager.installTemplate('keyword-bot')
+    const upgraded = await restarted.manager.installTemplate('smart-monitor')
     expect(upgraded.success).toBe(false)
     expect(upgraded.error?.code).toBe('EXTENSION_MODIFIED_LOCALLY')
     expect(upgraded.error?.message).toContain('无法确认')
@@ -342,48 +328,48 @@ describe('导出为开发项目', { timeout: 20_000 }, () => {
   it('导出带用户改动的安装副本，并切换来源', async () => {
     const { manager, paths } = createManager()
     await manager.initialize()
-    await manager.installTemplate('keyword-bot')
-    await manager.setEnabled('com.example.keyword-bot', true)
-    await manager.pageRequest('com.example.keyword-bot', 'storage.set', {
+    await manager.installTemplate('smart-monitor')
+    await manager.setEnabled('com.example.smart-monitor', true)
+    await manager.pageRequest('com.example.smart-monitor', 'storage.set', {
       key: 'rules',
       value: ['r1']
     })
     await tick()
 
-    const installedFile = path.join(paths.installDir('com.example.keyword-bot'), 'ui', 'app.js')
+    const installedFile = path.join(paths.installDir('com.example.smart-monitor'), 'ui', 'bridge.js')
     fs.appendFileSync(installedFile, '\n// 用户的二开改动\n')
 
     const target = path.join(tempRoot(), 'exported-bot')
-    const exported = await manager.exportInstalledAsProject('com.example.keyword-bot', target)
+    const exported = await manager.exportInstalledAsProject('com.example.smart-monitor', target)
     expect(exported.success).toBe(true)
     // 导出的是改过的副本，不是官方原版。
-    expect(fs.readFileSync(path.join(target, 'ui', 'app.js'), 'utf8')).toContain('用户的二开改动')
+    expect(fs.readFileSync(path.join(target, 'ui', 'bridge.js'), 'utf8')).toContain('用户的二开改动')
 
-    const extension = manager.get('com.example.keyword-bot')
+    const extension = manager.get('com.example.smart-monitor')
     expect(extension?.source).toBe('development')
     expect(extension?.enabled).toBe(false)
     expect(extension?.development?.sourcePath).toBe(fs.realpathSync(target))
     // 配置保留。
     expect(
-      (await manager.pageRequest('com.example.keyword-bot', 'storage.get', { key: 'rules' })).result
+      (await manager.pageRequest('com.example.smart-monitor', 'storage.get', { key: 'rules' })).result
     ).toEqual(['r1'])
     // 原安装副本还在，作为显式恢复来源。
     expect(
-      fs.existsSync(path.join(paths.installDir('com.example.keyword-bot'), 'manifest.json'))
+      fs.existsSync(path.join(paths.installDir('com.example.smart-monitor'), 'manifest.json'))
     ).toBe(true)
   })
 
   it('导出后不再提供模板自动更新', async () => {
     const { manager } = createManager()
     await manager.initialize()
-    await manager.installTemplate('keyword-bot')
+    await manager.installTemplate('smart-monitor')
     const target = path.join(tempRoot(), 'exported')
-    await manager.exportInstalledAsProject('com.example.keyword-bot', target)
+    await manager.exportInstalledAsProject('com.example.smart-monitor', target)
 
     rebuildTemplates('1.2.0')
     const restarted = createManager()
     await restarted.manager.initialize()
-    const result = await restarted.manager.installTemplate('keyword-bot')
+    const result = await restarted.manager.installTemplate('smart-monitor')
     // 同 id 已被开发模式占用：安装被拒绝，不会覆盖开发源码。
     expect(result.success).toBe(false)
     expect(result.error?.code).toBe('EXTENSION_ALREADY_INSTALLED')
@@ -392,18 +378,18 @@ describe('导出为开发项目', { timeout: 20_000 }, () => {
   it('移除开发链接后回到安装副本，外部项目不被删除', async () => {
     const { manager, paths } = createManager()
     await manager.initialize()
-    await manager.installTemplate('keyword-bot')
+    await manager.installTemplate('smart-monitor')
     const target = path.join(tempRoot(), 'exported')
-    await manager.exportInstalledAsProject('com.example.keyword-bot', target)
+    await manager.exportInstalledAsProject('com.example.smart-monitor', target)
 
-    const unlinked = await manager.unlinkDevelopment('com.example.keyword-bot', { keepData: true })
+    const unlinked = await manager.unlinkDevelopment('com.example.smart-monitor', { keepData: true })
     expect(unlinked.success).toBe(true)
     expect(fs.existsSync(target)).toBe(true)
-    const extension = manager.get('com.example.keyword-bot')
+    const extension = manager.get('com.example.smart-monitor')
     expect(extension?.source).toBe('directory')
     expect(extension?.development).toBeUndefined()
     expect(
-      fs.existsSync(path.join(paths.installDir('com.example.keyword-bot'), 'manifest.json'))
+      fs.existsSync(path.join(paths.installDir('com.example.smart-monitor'), 'manifest.json'))
     ).toBe(true)
   })
 })

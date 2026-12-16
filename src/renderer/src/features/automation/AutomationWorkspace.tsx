@@ -1,8 +1,8 @@
+import { WecomPanel } from './WecomPanel'
 import * as React from 'react'
 import {
   AUTOMATION_RULE_TEMPLATES,
   BUILTIN_DAILY_REPORT_RULE_ID,
-  BUILTIN_LEAVE_NOTIFICATION_RULE_ID,
   calculateNextRunAt,
   normalizeScheduledReportConfig,
   type AutomationExecution,
@@ -10,13 +10,7 @@ import {
   type AutomationRuleDraft,
   type AutomationStatusSummary
 } from '../../../../shared/automation'
-import {
-  Button,
-  SegmentedControl,
-  SegmentedControlItem,
-  Spinner,
-  useToast
-} from '../../components/ui'
+import { Button, SegmentedControl, SegmentedControlItem, useToast } from '../../components/ui'
 import { RuleListPanel } from './RuleListPanel'
 import { RuleEditorPanel } from './RuleEditorPanel'
 import type { RuleTemplateCardModel } from './RuleListPanel'
@@ -37,8 +31,7 @@ import {
   resolveGroupDisplayName,
   type ScheduledReportDraft
 } from './model/scheduled-report-model'
-import { LeaveNotificationEditor, type LeaveNotificationSaveInput } from './LeaveNotificationEditor'
-import type { LeaveNotificationContactOption } from './LeaveNotificationTargetPicker'
+
 import {
   UNAVAILABLE_STATUS,
   automationApi,
@@ -49,17 +42,17 @@ import {
 /**
  * AutomationWorkspace —— 自动化一级菜单。
  *
- * 两个 tab：规则 / 执行日志。顶部三块状态（监听 / 发送能力 / 今日执行）
+ * 三个 tab：企微 Webhook / 规则 / 执行日志。顶部三块状态（监听 / 发送能力 / 今日执行）
  * **全部来自 main 的真实能力**，渲染层不做任何平台猜测 ——
  * 粗平台判断在这里是错的：装了 macOS 但没绑定个人微信，照样发不出去。
  *
- * 「规则」内部再分一层**规则类型**：@我生成日报 / 退群通知。
+ * 「规则」内部再分一层**规则类型**：@我生成日报 / 定时日报。
  * 两种类型现在都是**真实规则**，保存都会落盘。
  */
 
-type AutomationTab = 'rules' | 'logs'
+type AutomationTab = 'webhook' | 'rules' | 'logs'
 
-/** 由「退群监控」深链过来时的请求：直接打开指定规则类型。 */
+/** 由「自动化」深链过来时的请求：直接打开指定规则类型。 */
 export interface AutomationOpenRuleRequest {
   ruleType: AutomationRuleTabType
   /** 每次点击都要能重新触发，所以带一个自增/时间戳。 */
@@ -80,13 +73,11 @@ export interface AutomationWorkspaceProps {
   dbReady: boolean
   /** 发送能力不可用时，引导用户去设置页。 */
   onOpenSendSettings?: () => void
-  /** 「管理监控群聊 →」：跳到退群监控的管理群聊页（纯导航）。 */
-  onOpenExitMonitorGroups?: () => void
   /** 「更改模型」：复用现有的模型设置入口（定时日报的模型配置）。 */
   onOpenModelSettings?: () => void
   /** 「微信异常通知」依赖 Agent Hub：未就绪时给一个可操作的去处。 */
   onOpenAgentHub?: () => void
-  /** 深链请求（来自退群监控页的「退群通知自动化」入口）。 */
+  /** 深链请求（来自自动化页的「定时日报自动化」入口）。 */
   openRuleRequest?: AutomationOpenRuleRequest | null
   /** 跳到扩展中心并定位模板 / 扩展 / 开发引导（规则模板卡片用）。 */
   onOpenExtension?: (target: ExtensionDeepLink) => void
@@ -95,14 +86,13 @@ export interface AutomationWorkspaceProps {
 interface EditorState {
   mode: 'create' | 'edit'
   rule: AutomationRule | null
-  /** 用 Tab 类型：定时日报只在本层存在，不进真实 `AutomationRule`。 */
+  /** 当前编辑的规则类型。 */
   ruleType: AutomationRuleTabType
 }
 
 export function AutomationWorkspace({
   dbReady,
   onOpenSendSettings,
-  onOpenExitMonitorGroups,
   onOpenModelSettings,
   onOpenAgentHub,
   openRuleRequest,
@@ -111,17 +101,12 @@ export function AutomationWorkspace({
   const { toast } = useToast()
   const apiAvailable = React.useMemo(() => isAutomationApiAvailable(), [])
 
-  const [tab, setTab] = React.useState<AutomationTab>('rules')
+  const [tab, setTab] = React.useState<AutomationTab>('webhook')
   const [status, setStatus] = React.useState<AutomationStatusSummary>(UNAVAILABLE_STATUS)
   const [rules, setRules] = React.useState<AutomationRule[]>([])
   const [groups, setGroups] = React.useState<AutomationGroupOption[]>([])
   const [executions, setExecutions] = React.useState<AutomationExecution[]>([])
-  const [sendableContacts, setSendableContacts] = React.useState<LeaveNotificationContactOption[]>(
-    []
-  )
-  const [monitoredGroupCount, setMonitoredGroupCount] = React.useState(0)
-  /** 已监控群聊清单（含显示名）—— 退群通知「通知群聊」二次勾选的候选项。 */
-  const [monitoredGroups, setMonitoredGroups] = React.useState<AutomationGroupOption[]>([])
+  const [sendableContacts, setSendableContacts] = React.useState<AutomationGroupOption[]>([])
   const [loading, setLoading] = React.useState(true)
   const [clearing, setClearing] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
@@ -188,23 +173,13 @@ export function AutomationWorkspace({
   const [pendingDelete, setPendingDelete] = React.useState<AutomationRule | null>(null)
 
   const reload = React.useCallback(async (): Promise<void> => {
-    const [
-      nextStatus,
-      nextRules,
-      nextGroups,
-      nextExecutions,
-      nextContacts,
-      nextMonitored,
-      nextMonitoredGroups
-    ] = await Promise.all([
+    const [nextStatus, nextRules, nextGroups, nextExecutions, nextContacts] = await Promise.all([
       automationApi.getStatus(),
       automationApi.listRules(),
       automationApi.listGroups(),
       automationApi.listExecutions(100),
       // 「指定好友」候选、已监控群聊数量与清单：都来自既有能力，不在自动化里另存一份。
-      automationApi.listSendableContacts(),
-      automationApi.getMonitoredGroupCount(),
-      automationApi.getMonitoredGroups()
+      automationApi.listSendableContacts()
     ])
     // 扩展状态是「模板能不能用」的唯一依据：不自己维护第二份。
     // 扩展 API 在旧版宿主或测试环境里可能整体缺失，缺失时按空列表处理，
@@ -220,8 +195,6 @@ export function AutomationWorkspace({
     setGroups(nextGroups)
     setExecutions(nextExecutions)
     setSendableContacts(nextContacts)
-    setMonitoredGroupCount(nextMonitored)
-    setMonitoredGroups(nextMonitoredGroups)
   }, [])
 
   React.useEffect(() => {
@@ -242,13 +215,6 @@ export function AutomationWorkspace({
     void reload()
   }, [tab, reload])
 
-  /**
-   * 「退群监控 → 退群通知自动化」的深链。
-   *
-   * 落到「规则 → 退群通知」这一层，而不是只跳到自动化首页 ——
-   * 否则用户还得自己再找一次。请求对象本身在父层是稳定的，
-   * 所以依赖整个对象；requestId 变化就代表又点了一次。
-   */
   React.useEffect(() => {
     if (!openRuleRequest) return
     setTab('rules')
@@ -265,17 +231,6 @@ export function AutomationWorkspace({
     editor?.ruleType === 'daily_report'
       ? (editor.rule ?? rules.find((item) => item.id === BUILTIN_DAILY_REPORT_RULE_ID) ?? null)
       : null
-
-  /** 退群通知是 singleton 规则，永远从规则表里取（不存在则由 main 侧播种）。 */
-  const leaveNotificationRule =
-    rules.find((item) => item.id === BUILTIN_LEAVE_NOTIFICATION_RULE_ID) ?? null
-
-  /** 「指定好友」目标的显示名（首页卡片用；拿不到时留空，不伪造）。 */
-  const leaveContactName = React.useMemo((): string => {
-    const target = leaveNotificationRule?.leaveNotification?.target
-    if (!target || target.type !== 'contact') return ''
-    return sendableContacts.find((contact) => contact.id === target.contactId)?.name ?? ''
-  }, [leaveNotificationRule, sendableContacts])
 
   /**
    * 记住"上一次在日报这一类里编辑的那条"。
@@ -315,12 +270,11 @@ export function AutomationWorkspace({
   /** 「正在编辑」显示的名字（与保存目标同源）。 */
   const editorTargetName = React.useMemo((): string => {
     if (!editor) return ''
-    if (editor.ruleType === 'leave_notification') return leaveNotificationRule?.name ?? '退群通知'
     if (editor.ruleType === 'scheduled_report') {
       return scheduledDraft?.name?.trim() || '新建定时日报'
     }
     return dailyReportTarget?.name ?? '新建自动化'
-  }, [editor, leaveNotificationRule, dailyReportTarget, scheduledDraft])
+  }, [editor, dailyReportTarget, scheduledDraft])
 
   /**
    * 首页汇总卡：数量 / 运行中 / 最近一次「下次执行」。
@@ -490,43 +444,6 @@ export function AutomationWorkspace({
     void automationApi.getStatus().then(setStatus)
   }
 
-  /**
-   * 保存「退群通知」规则。
-   *
-   * 走独立的 singleton upsert 通道：这条规则 id 固定，保存永远不会多出一条。
-   * 保存成功后清掉迁移遗留的 `targetNeedsReview`（用户已经做过选择）。
-   */
-  const handleLeaveNotificationSave = async (input: LeaveNotificationSaveInput): Promise<void> => {
-    // 静默 return 会让"点保存没反应"变成用户眼里的坏掉，必须说出来。
-    if (!leaveNotificationRule) {
-      toast({
-        description: '退群通知规则已不存在，请返回列表重新打开',
-        variant: 'destructive',
-        duration: 3600
-      })
-      return
-    }
-    setSaving(true)
-    const saved = await automationApi.saveLeaveNotificationRule({
-      ...leaveNotificationRule,
-      enabled: input.enabled,
-      leaveNotification: input.config
-    })
-    setSaving(false)
-    if (!saved) {
-      toast({ description: '保存失败，请稍后重试', variant: 'destructive', duration: 3200 })
-      return
-    }
-    setRules((current) =>
-      current.some((item) => item.id === saved.id)
-        ? current.map((item) => (item.id === saved.id ? saved : item))
-        : [...current, saved]
-    )
-    setEditor(null)
-    toast({ description: `已保存「${saved.name}」`, duration: 2800 })
-    void automationApi.getStatus().then(setStatus)
-  }
-
   const confirmDelete = async (): Promise<void> => {
     if (!pendingDelete) return
     const target = pendingDelete
@@ -563,11 +480,15 @@ export function AutomationWorkspace({
       <header className="automation-page-header">
         <div>
           <h1>自动化</h1>
-          <p>当群里出现符合条件的消息时，TraceMemo 会自动执行你配置的动作。</p>
+          <p>
+            {tab === 'webhook'
+              ? '将选定的扩展通知发送到企业微信群。'
+              : '当群里出现符合条件的消息时，TraceMemo 会自动执行你配置的动作。'}
+          </p>
         </div>
         <div className="automation-page-header-actions">
           {/* 微信消息插入开关：控制 TraceMemo 能在微信会话里插入哪些消息 */}
-          <MessageInsertSwitches />
+          {tab !== 'webhook' && <MessageInsertSwitches />}
           {tab === 'rules' && !showEditor ? (
             <Button
               onClick={() => {
@@ -581,50 +502,52 @@ export function AutomationWorkspace({
         </div>
       </header>
 
-      {!apiAvailable ? (
+      {tab !== 'webhook' && !apiAvailable ? (
         <p className="automation-notice warning">
           自动化接口尚未就绪（可能正在启动或版本不匹配）。下面的数据可能不是最新的。
         </p>
       ) : null}
-      {!dbReady ? (
+      {tab !== 'webhook' && !dbReady ? (
         <p className="automation-notice warning">
           微信数据库尚未连接，规则可以编辑，但无法读取群列表，也不会触发。
         </p>
       ) : null}
 
-      <section className="automation-status-bar" aria-label="自动化状态">
-        <div className="automation-status-card">
-          <span className="automation-status-label">消息监听</span>
-          <span className={`automation-status-value ${status.listening ? 'ok' : 'off'}`}>
-            {status.listening ? '运行中' : '未在监听'}
-          </span>
-        </div>
+      {tab !== 'webhook' && (
+        <section className="automation-status-bar" aria-label="自动化状态">
+          <div className="automation-status-card">
+            <span className="automation-status-label">消息监听</span>
+            <span className={`automation-status-value ${status.listening ? 'ok' : 'off'}`}>
+              {status.listening ? '运行中' : '未在监听'}
+            </span>
+          </div>
 
-        <div className="automation-status-card">
-          <span className="automation-status-label">发送能力</span>
-          <span className={`automation-status-value ${capabilityReady ? 'ok' : 'warn'}`}>
-            {capabilityReady
-              ? '可以发送文字和图片'
-              : capability.ready
-                ? '发送能力不完整'
-                : '尚未就绪'}
-          </span>
-          <small className="automation-status-note">{capability.message}</small>
-          {!capabilityReady && onOpenSendSettings ? (
-            <Button variant="link" size="sm" onClick={onOpenSendSettings}>
-              去设置发送能力
-            </Button>
-          ) : null}
-        </div>
+          <div className="automation-status-card">
+            <span className="automation-status-label">发送能力</span>
+            <span className={`automation-status-value ${capabilityReady ? 'ok' : 'warn'}`}>
+              {capabilityReady
+                ? '可以发送文字和图片'
+                : capability.ready
+                  ? '发送能力不完整'
+                  : '尚未就绪'}
+            </span>
+            <small className="automation-status-note">{capability.message}</small>
+            {!capabilityReady && onOpenSendSettings ? (
+              <Button variant="link" size="sm" onClick={onOpenSendSettings}>
+                去设置发送能力
+              </Button>
+            ) : null}
+          </div>
 
-        <div className="automation-status-card">
-          <span className="automation-status-label">今日执行</span>
-          <span className="automation-status-value">
-            {status.todaySuccesses} / {status.todayExecutions}
-          </span>
-          <small className="automation-status-note">成功 / 总计</small>
-        </div>
-      </section>
+          <div className="automation-status-card">
+            <span className="automation-status-label">今日执行</span>
+            <span className="automation-status-value">
+              {status.todaySuccesses} / {status.todayExecutions}
+            </span>
+            <small className="automation-status-note">成功 / 总计</small>
+          </div>
+        </section>
+      )}
 
       {!showEditor ? (
         <SegmentedControl
@@ -632,19 +555,20 @@ export function AutomationWorkspace({
           onValueChange={(value) => setTab(value as AutomationTab)}
           aria-label="自动化视图"
         >
+          <SegmentedControlItem value="webhook">企微 Webhook</SegmentedControlItem>
           <SegmentedControlItem value="rules">规则</SegmentedControlItem>
           <SegmentedControlItem value="logs">执行日志</SegmentedControlItem>
         </SegmentedControl>
       ) : null}
 
-      {showEditor && editor ? (
+      {tab === 'webhook' ? (
+        <WecomPanel ready={dbReady} installed={installedExtensions} onOpen={onOpenExtension} />
+      ) : showEditor && editor ? (
         <div className="automation-rule-type-shell">
           {/*
             切类型 = **换一条规则来编辑**，不是"把这条规则改成另一类"。
 
             以前这里只改 `ruleType`，把上个类型的 `mode`/`rule` 一起带过来，
-            于是"从退群通知切到日报"会留下 `mode='edit' + rule=null` 的中间态，
-            保存时再隐式回落到内置日报 —— 用户以为在改退群通知，实际改掉了日报。
             现在切换时**显式重算编辑目标**，并把当前目标名显示出来。
           */}
           <AutomationRuleTypeTabs
@@ -656,11 +580,6 @@ export function AutomationWorkspace({
               if (next === 'scheduled_report') {
                 // 定时日报是**多条**规则：先给列表，不直接进编辑器。
                 setEditor({ mode: 'edit', rule: null, ruleType: 'scheduled_report' })
-                return
-              }
-              if (next === 'leave_notification') {
-                // 退群通知是 singleton：编辑目标就是它自己，不依赖规则列表。
-                setEditor({ mode: 'edit', rule: null, ruleType: 'leave_notification' })
                 return
               }
               // 日报可以有多条：目标必须是**具体某一条**或"新建"，
@@ -740,7 +659,7 @@ export function AutomationWorkspace({
                 loading={loading}
                 busyRuleId={busyRuleId}
                 resolveGroupDisplay={resolveScheduledGroupDisplay}
-                // 与另外两个类型的「取消」等价：退出本类型，回到规则面板。
+                // 与消息规则的「取消」等价：退出本类型，回到规则面板。
                 // 少了这一个，用户在定时日报列表上就只能靠切 tab 绕出去。
                 onBack={() => setEditor(null)}
                 onCreate={() => openScheduledEditor(null)}
@@ -750,64 +669,7 @@ export function AutomationWorkspace({
                 onDelete={handleScheduledDelete}
               />
             )
-          ) : leaveNotificationRule ? (
-            <LeaveNotificationEditor
-              rule={leaveNotificationRule}
-              contacts={sendableContacts}
-              monitoredCount={monitoredGroupCount}
-              monitoredGroups={monitoredGroups}
-              saving={saving}
-              {...(capabilityReady
-                ? {}
-                : {
-                    // 只提示，不阻断编辑。
-                    sendCapabilityWarning:
-                      '当前发送能力未就绪：退群事件仍会被记录，但通知发送会失败。'
-                  })}
-              onOpenMonitoredGroups={onOpenExitMonitorGroups}
-              onCancel={() => setEditor(null)}
-              onSave={(input) => void handleLeaveNotificationSave(input)}
-            />
-          ) : loading ? (
-            /*
-             * **正在读，不是"没有"。**
-             *
-             * 从「退群监控 → 退群通知自动化」深链进来时，编辑器是同步打开的，
-             * 而规则列表还在 IPC 回来的路上 —— 这一帧必然还没有规则。
-             * 旧写法在这里直接渲染「尚未就绪 / 版本不匹配」，把最正常的一种
-             * 加载状态说成了故障，必须区分开。
-             */
-            <div className="automation-loading">
-              <Spinner />
-              <span>正在读取退群通知规则…</span>
-            </div>
-          ) : (
-            /*
-             * 读完了**确实没有**这条规则。
-             *
-             * `builtin-leave-notification` 由主进程 `AutomationRuleStore` 首次加载时自动播种，
-             * 所以走到这里通常意味着：跑着的主进程还是迁移前的旧构建
-             * （渲染层已经升级，`out/main` 没有）。如实说明并给一个重试入口。
-             */
-            <div className="automation-notice warning automation-notice-stack">
-              <p>没有找到内置的退群通知规则。</p>
-              <small>
-                这条规则应由主进程在首次启动时自动创建。如果你刚更新过版本， 请重启 TraceMemo ——
-                已经跑起来的主进程不会自动换成新代码。
-              </small>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={loading}
-                onClick={() => {
-                  setLoading(true)
-                  void reload().finally(() => setLoading(false))
-                }}
-              >
-                重新加载
-              </Button>
-            </div>
-          )}
+          ) : null}
         </div>
       ) : tab === 'rules' ? (
         <RuleListPanel
@@ -815,15 +677,6 @@ export function AutomationWorkspace({
           groups={groups}
           loading={loading}
           busyRuleId={busyRuleId}
-          leaveNotification={
-            leaveNotificationRule
-              ? {
-                  rule: leaveNotificationRule,
-                  monitoredCount: monitoredGroupCount,
-                  contactName: leaveContactName
-                }
-              : null
-          }
           scheduledReport={scheduledSummary}
           onManageScheduledReport={() =>
             setEditor({ mode: 'edit', rule: null, ruleType: 'scheduled_report' })
@@ -840,9 +693,6 @@ export function AutomationWorkspace({
             lastDailyTargetRef.current = null
             setEditor({ mode: 'create', rule: null, ruleType: 'daily_report' })
           }}
-          onEditLeaveNotification={() =>
-            setEditor({ mode: 'edit', rule: null, ruleType: 'leave_notification' })
-          }
           ruleTemplates={ruleTemplates}
           onOpenExtension={onOpenExtension}
           onUseRuleTemplate={useRuleTemplate}

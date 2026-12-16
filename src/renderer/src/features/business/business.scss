@@ -1,0 +1,122 @@
+.biz-scroll,
+.biz-model {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  background: var(--wxex-bg-main);
+  color: var(--wxex-text-primary);
+}
+.biz-model {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.biz-model > .settings-page-panel {
+  min-height: 0;
+  flex: 1;
+}
+.biz-scroll {
+  padding: 24px clamp(20px, 4vw, 60px);
+  font-size: 14px;
+}
+.biz-content {
+  max-width: 960px;
+  margin: auto;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.biz-content h2,
+.biz-content h3 {
+  margin: 0;
+}
+.biz-title,
+.biz-bar,
+.biz-card {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.biz-bar {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--wxex-border);
+}
+.biz-bar small,
+.biz-title > div {
+  flex: 1;
+}
+.biz-title p,
+.biz-card p,
+.biz-card small,
+.biz-bar small,
+.biz-log time {
+  color: var(--wxex-text-secondary);
+  margin: 6px 0;
+  font-size: 13px;
+}
+.biz-model > .biz-bar,
+.biz-monitor > .biz-bar {
+  padding: 12px 20px;
+}
+.biz-card {
+  justify-content: space-between;
+  padding: 20px 24px;
+  border: 1px solid var(--wxex-border);
+  border-radius: 12px;
+}
+.biz-card h3 span {
+  margin-left: 10px;
+  font-weight: 500;
+  font-size: 12px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--wxex-bg-sidebar);
+}
+.biz-card [data-live='true'] {
+  color: var(--wxex-brand);
+  background: var(--wxex-brand-soft);
+}
+.biz-log {
+  display: grid;
+  grid-template-columns: 175px 112px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--wxex-border);
+  overflow-wrap: anywhere;
+}
+.biz-content .wecom-panel {
+  width: 100%;
+  box-sizing: border-box;
+}
+.biz-monitor .extension-page-host {
+  flex: 1;
+  min-height: 0;
+}
+.business-nav .primary-nav-group:last-child {
+  margin-top: auto;
+}
+@media (max-height: 760px) {
+  .app-shell .business-nav {
+    gap: 5px;
+    margin-top: 6px;
+  }
+  .app-shell .business-nav .primary-nav-item {
+    min-height: 29px;
+    height: 29px;
+  }
+  .app-shell .business-nav .primary-nav-group-label {
+    padding-bottom: 1px;
+  }
+}
+@media (max-width: 800px) {
+  .biz-log {
+    grid-template-columns: 1fr 1fr;
+  }
+  .biz-log span {
+    grid-column: 1/-1;
+  }
+}

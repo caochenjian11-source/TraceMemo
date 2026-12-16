@@ -17,9 +17,10 @@ import type {
   ExtensionTemplateEntry,
   ExtensionTemplateStatus
 } from '../../../../shared/extensions/templates'
+import { ComplaintPanel } from './ComplaintPanel'
 import type { ExtensionDeepLink } from '../../../../shared/extensions/types'
 import { Button, Spinner, useToast } from '../../components/ui'
-import { ExtensionPageHost } from './ExtensionPageHost'
+import { ExtensionPageHost, ImportantJumpContext } from './ExtensionPageHost'
 import { CreateProjectDialog } from './CreateProjectDialog'
 import { DevelopmentGuide } from './DevelopmentGuide'
 import { ExtensionTemplateGallery } from './ExtensionTemplateGallery'
@@ -71,6 +72,7 @@ export function ExtensionWorkspace({
   onOpenSendSettings
 }: ExtensionWorkspaceProps = {}): React.ReactElement {
   const { toast } = useToast()
+  const openImportant = React.useContext(ImportantJumpContext)
   const [extensions, setExtensions] = React.useState<InstalledExtension[]>([])
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [logs, setLogs] = React.useState<ExtensionLogEntry[]>([])
@@ -82,9 +84,9 @@ export function ExtensionWorkspace({
   const [templates, setTemplates] = React.useState<ExtensionTemplateStatus[]>([])
   const [templatesLoading, setTemplatesLoading] = React.useState(true)
   const [installingTemplate, setInstallingTemplate] = React.useState<string | null>(null)
-  /** 右侧主区域：扩展列表、官方模板画廊、二次开发引导、通知中心或优先级管理。 */
+  /** 右侧主区域：扩展列表、可安装扩展、二次开发引导、通知中心或优先级管理。 */
   const [view, setView] = React.useState<
-    'extensions' | 'templates' | 'guide' | 'notifications' | 'routing'
+    'extensions' | 'templates' | 'guide' | 'notifications' | 'routing' | 'complaint'
   >('extensions')
   /** 深链定位的模板：进入画廊时自动展开它。 */
   const [focusedTemplateId, setFocusedTemplateId] = React.useState<string | null>(null)
@@ -190,6 +192,10 @@ export function ExtensionWorkspace({
     onConsumeDeepLink?.()
   }, [deepLink, onConsumeDeepLink])
 
+  const available = templates.filter(
+    ({ template }) => !extensions.some((item) => item.id === template.extensionId)
+  )
+  const selectedTemplate = templates.find(({ template }) => template.extensionId === selectedId)
   const selected = React.useMemo(
     () => extensions.find((item) => item.id === selectedId) ?? null,
     [extensions, selectedId]
@@ -258,6 +264,7 @@ export function ExtensionWorkspace({
         return
       }
       await refresh()
+      setView('extensions')
       if (result.extension) setSelectedId(result.extension.id)
       toast({
         title: '扩展已安装',
@@ -437,7 +444,7 @@ export function ExtensionWorkspace({
       const result = await window.api.installExtensionTemplate(templateId)
       if (!result.success) {
         toast({
-          title: '模板安装失败',
+          title: '扩展安装失败',
           description: result.error?.message || '安装失败',
           variant: 'destructive'
         })
@@ -447,13 +454,13 @@ export function ExtensionWorkspace({
       setView('extensions')
       if (result.extension) setSelectedId(result.extension.id)
       toast({
-        title: '模板已安装',
+        title: '扩展已安装',
         description: `${result.extension?.name || ''} 需要你确认权限后手动启用`.trim(),
         variant: 'success'
       })
     } catch (error) {
       toast({
-        title: '模板安装失败',
+        title: '扩展安装失败',
         description: error instanceof Error ? error.message : String(error),
         variant: 'destructive'
       })
@@ -738,7 +745,7 @@ export function ExtensionWorkspace({
     <div className="extension-workspace">
       <header className="extension-workspace-toolbar">
         <div className="extension-workspace-title">
-          <h2>扩展中心</h2>
+          <h2>扩展配置</h2>
           <span className="extension-count">{extensions.length} 个已安装</span>
         </div>
         <div className="extension-workspace-actions">
@@ -762,7 +769,7 @@ export function ExtensionWorkspace({
         <header className="extension-sidebar-header">
           <div>
             <h2>浏览</h2>
-            <p>模板、通知与运行顺序</p>
+            <p>已安装与可安装的扩展</p>
           </div>
         </header>
         {health && health.registry.state !== 'ok' && (
@@ -784,15 +791,93 @@ export function ExtensionWorkspace({
             )}
           </div>
         )}
-        <span className="extension-sidebar-section-label">资源与管理</span>
-        <Button
-          size="sm"
-          variant={view === 'templates' ? 'default' : 'outline'}
-          className="extension-template-entry"
-          onClick={() => setView(view === 'templates' ? 'extensions' : 'templates')}
-        >
-          官方模板{templates.length > 0 ? ` (${templates.length})` : ''}
-        </Button>
+        <div className="extension-list" role="listbox" aria-label="浏览扩展">
+          <button
+            type="button"
+            role="option"
+            className={`extension-list-item ${view === 'complaint' ? 'is-active' : ''}`}
+            aria-selected={view === 'complaint'}
+            onClick={() => setView('complaint')}
+          >
+            <span className="extension-status-dot tone-success" aria-hidden />
+            <span className="extension-list-main">
+              <span className="extension-list-name">投诉总结</span>
+              <span className="extension-list-meta">内置 · 多群文字报告</span>
+            </span>
+          </button>
+          {extensions.map((extension) => {
+            const needsSend = extensionRequiresSend(extension)
+            const warnNoSend = sendUnavailable && needsSend
+            return (
+              <button
+                key={extension.id}
+                type="button"
+                role="option"
+                aria-selected={view === 'extensions' && extension.id === selectedId}
+                className={`extension-list-item ${view === 'extensions' && extension.id === selectedId ? 'is-active' : ''}`}
+                onClick={() => {
+                  if (extension.id !== selectedId) setSendMaskDismissed(false)
+                  setView('extensions')
+                  setSelectedId(extension.id)
+                }}
+              >
+                <span
+                  className={`extension-status-dot tone-${warnNoSend ? 'danger' : statusTone(extension)}`}
+                  aria-hidden
+                />
+                <span className="extension-list-main">
+                  <span className="extension-list-name-row">
+                    <span className="extension-list-name">{extension.name}</span>
+                    {warnNoSend && (
+                      <span
+                        className="extension-send-warn-pill"
+                        title="当前暂无发送能力，请先绑定个人微信"
+                      >
+                        <span className="extension-send-warn-bang" aria-hidden>
+                          !
+                        </span>
+                        当前暂无发送能力
+                      </span>
+                    )}
+                  </span>
+                  <span className="extension-list-meta">
+                    v{extension.version} ·{' '}
+                    {warnNoSend
+                      ? '暂无发送能力（已暂停）'
+                      : extension.enabled
+                        ? STATUS_LABELS[extension.runtime.state]
+                        : '已停用'}
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+          {available.map(({ template, state }) => {
+            const active = view === 'templates' && focusedTemplateId === template.templateId
+            return (
+              <button
+                key={template.templateId}
+                type="button"
+                role="option"
+                aria-selected={active}
+                className={`extension-list-item ${active ? 'is-active' : ''}`}
+                onClick={() => {
+                  setFocusedTemplateId(template.templateId)
+                  setView('templates')
+                }}
+              >
+                <span className="extension-status-dot tone-muted" aria-hidden />
+                <span className="extension-list-main">
+                  <span className="extension-list-name">{template.name}</span>
+                  <span className="extension-list-meta">
+                    v{template.version} · {state === 'not-installed' ? '可安装' : '查看详情'}
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        <span className="extension-sidebar-section-label">管理</span>
         <Button
           size="sm"
           variant="outline"
@@ -820,61 +905,6 @@ export function ExtensionWorkspace({
         >
           优先级管理
         </Button>
-        <span className="extension-sidebar-section-label extension-installed-label">
-          已安装扩展
-        </span>
-        <div className="extension-list" role="listbox" aria-label="已安装扩展">
-          {extensions.length === 0 ? (
-            <p className="extension-empty">还没有安装扩展。浏览官方模板，或从本地 ZIP 安装扩展。</p>
-          ) : (
-            extensions.map((extension) => {
-              const needsSend = extensionRequiresSend(extension)
-              const warnNoSend = sendUnavailable && needsSend
-              return (
-                <button
-                  key={extension.id}
-                  type="button"
-                  role="option"
-                  aria-selected={extension.id === selectedId}
-                  className={`extension-list-item ${extension.id === selectedId ? 'is-active' : ''}`}
-                  onClick={() => {
-                    if (extension.id !== selectedId) setSendMaskDismissed(false)
-                    setSelectedId(extension.id)
-                  }}
-                >
-                  <span
-                    className={`extension-status-dot tone-${warnNoSend ? 'danger' : statusTone(extension)}`}
-                    aria-hidden
-                  />
-                  <span className="extension-list-main">
-                    <span className="extension-list-name-row">
-                      <span className="extension-list-name">{extension.name}</span>
-                      {warnNoSend && (
-                        <span
-                          className="extension-send-warn-pill"
-                          title="当前暂无发送能力，请先绑定个人微信"
-                        >
-                          <span className="extension-send-warn-bang" aria-hidden>
-                            !
-                          </span>
-                          当前暂无发送能力
-                        </span>
-                      )}
-                    </span>
-                    <span className="extension-list-meta">
-                      v{extension.version} ·{' '}
-                      {warnNoSend
-                        ? '暂无发送能力（已暂停）'
-                        : extension.enabled
-                          ? STATUS_LABELS[extension.runtime.state]
-                          : '已停用'}
-                    </span>
-                  </span>
-                </button>
-              )
-            })
-          )}
-        </div>
       </aside>
 
       <section
@@ -921,13 +951,15 @@ export function ExtensionWorkspace({
             </div>
           </div>
         )}
-        {view === 'notifications' ? (
+        {view === 'complaint' ? (
+          <ComplaintPanel />
+        ) : view === 'notifications' ? (
           <section className="extension-notifications-panel" aria-label="扩展通知中心">
             <header className="extension-detail-header">
               <div>
                 <h3>扩展通知中心</h3>
                 <p className="extension-detail-description">
-                  汇总扩展主动发出的提醒；未固定到一级菜单的扩展未读数会自动聚合到左侧「扩展」角标。
+                  重要消息和已固定扩展单独显示未读数，其余提醒汇总到「扩展配置」角标。
                 </p>
               </div>
               <div className="extension-detail-actions">
@@ -982,6 +1014,18 @@ export function ExtensionWorkspace({
                       </div>
                       {item.body && <p className="extension-notification-body">{item.body}</p>}
                       <div className="extension-notification-actions">
+                        {openImportant &&
+                          item.extensionId === 'com.example.smart-monitor' &&
+                          item.dedupeKey?.startsWith('smart-monitor:message:') && (
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                openImportant(item.dedupeKey!.slice('smart-monitor:'.length))
+                              }
+                            >
+                              查看原消息
+                            </Button>
+                          )}
                         <Button
                           size="sm"
                           variant="secondary"
@@ -1015,12 +1059,19 @@ export function ExtensionWorkspace({
         ) : view === 'guide' ? (
           <DevelopmentGuide
             onBack={() => setView('extensions')}
-            onCreateProject={() => setView('templates')}
+            onCreateProject={() => {
+              setFocusedTemplateId(null)
+              setView('templates')
+            }}
             onLinkProject={() => void linkProject()}
           />
         ) : view === 'templates' ? (
           <ExtensionTemplateGallery
-            templates={templates}
+            templates={
+              focusedTemplateId
+                ? templates.filter(({ template }) => template.templateId === focusedTemplateId)
+                : templates
+            }
             loading={templatesLoading}
             busyId={installingTemplate}
             onInstall={(templateId) => void installTemplate(templateId)}
@@ -1050,6 +1101,18 @@ export function ExtensionWorkspace({
                   {selected.description || '该扩展没有提供描述。'}
                 </p>
                 <p className="extension-detail-id">{selected.id}</p>
+                {selectedTemplate?.state === 'update-available' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setFocusedTemplateId(selectedTemplate.template.templateId)
+                      setView('templates')
+                    }}
+                  >
+                    查看更新 v{selectedTemplate.template.version}
+                  </Button>
+                )}
                 {!selected.compatibility.compatible && (
                   <p className="extension-incompatible">
                     {selected.compatibility.reason || '扩展与当前版本不兼容'}

@@ -41,17 +41,8 @@ vi.mock('../../src/main/services/agent-hub-service', () => ({
     testSend: vi.fn()
   }
 }))
-vi.mock('../../src/main/services/group-exit-monitor-service', () => ({
-  groupExitMonitorService: {
-    getState: () => ({ enabled: false, running: false, monitoredRoomIds: [] })
-  }
-}))
 
-import {
-  BUILTIN_DAILY_REPORT_RULE_ID,
-  BUILTIN_LEAVE_NOTIFICATION_RULE_ID
-} from '../../src/shared/automation'
-import { GROUP_EXIT_NOTIFICATION_TEMPLATE } from '../../src/shared/group-exit-monitor'
+import { BUILTIN_DAILY_REPORT_RULE_ID } from '../../src/shared/automation'
 import type { Contact } from '../../src/shared/types'
 import type { PersonalWechatSendCapability } from '../../src/shared/personal-wechat'
 import { AutomationExecutionLogService } from '../../src/main/services/automation-execution-log-service'
@@ -99,17 +90,6 @@ type TestScheduledDraft = {
     postfixText: string
   }
 }
-type TestLeaveNotificationDraft = {
-  name: string
-  ruleType: string
-  leaveNotification: {
-    target: { type: string }
-    template: string
-    notifyScope: string
-    notifyRoomIds: string[]
-    targetNeedsReview?: boolean
-  }
-}
 const contacts: Contact[] = [
   {
     m_nsUsrName: 'room@chatroom',
@@ -149,8 +129,7 @@ function createApiService(
     isDatabaseReady: () => databaseReady,
     getVersion: () => 'test-version',
     getPersonalWechatCapability: async () => personal,
-    getAgentHubStatus: () => ({ connector: 'offline' }),
-    getGroupExitMonitorState: () => ({ enabled: false, running: false, monitoredRoomIds: [] })
+    getAgentHubStatus: () => ({ connector: 'offline' })
   })
 }
 
@@ -223,17 +202,6 @@ const validScheduledDraft = (): TestScheduledDraft => ({
   }
 })
 
-const validLeaveNotificationDraft = (): TestLeaveNotificationDraft => ({
-  name: '退群通知',
-  ruleType: 'leave_notification',
-  leaveNotification: {
-    target: { type: 'file_transfer' },
-    template: GROUP_EXIT_NOTIFICATION_TEMPLATE,
-    notifyScope: 'all',
-    notifyRoomIds: []
-  }
-})
-
 describe('Local Agent API', () => {
   beforeEach(() => {
     fs.removeSync(path.join(root, 'automation'))
@@ -263,7 +231,7 @@ describe('Local Agent API', () => {
       automations: {
         supported: true,
         available: true,
-        ruleTypes: ['daily_report', 'scheduled_report', 'leave_notification']
+        ruleTypes: ['daily_report', 'scheduled_report']
       },
       wechat: {
         personal: { supported: true, available: false, status: 'needs_binding' },
@@ -405,27 +373,6 @@ describe('Local Agent API', () => {
         expect.objectContaining({ path: 'enabled', code: 'use_enable_operation' })
       ])
     )
-
-    const invalidAllScopeRoomResponse = await request(
-      handle,
-      '/api/v1/automations/validate',
-      'POST',
-      {
-        ...validLeaveNotificationDraft(),
-        leaveNotification: {
-          ...validLeaveNotificationDraft().leaveNotification,
-          notifyRoomIds: ['missing-room@chatroom']
-        }
-      }
-    )
-    expect((await invalidAllScopeRoomResponse.json()).issues).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          path: 'leaveNotification.notifyRoomIds[0]',
-          code: 'contact_not_found'
-        })
-      ])
-    )
   })
 
   it('creates disabled rules, updates them, validates on enable, and protects system rules', async () => {
@@ -501,22 +448,6 @@ describe('Local Agent API', () => {
     )
     expect(protectedDaily.status).toBe(409)
     expect((await protectedDaily.json()).error.code).toBe('PROTECTED_RULE')
-    const protectedLeave = await request(
-      handle,
-      `/api/v1/automations/${BUILTIN_LEAVE_NOTIFICATION_RULE_ID}`,
-      'DELETE'
-    )
-    expect(protectedLeave.status).toBe(409)
-
-    const nonBuiltinLeave = currentStore.createRule(validLeaveNotificationDraft())
-    const protectedNonBuiltinLeave = await request(
-      handle,
-      `/api/v1/automations/${nonBuiltinLeave.id}`,
-      'DELETE'
-    )
-    expect(protectedNonBuiltinLeave.status).toBe(409)
-    expect((await protectedNonBuiltinLeave.json()).error.code).toBe('PROTECTED_RULE')
-
     const duplicateLeave = await request(handle, '/api/v1/automations', 'POST', {
       name: '第二条退群通知',
       ruleType: 'leave_notification',
@@ -527,8 +458,7 @@ describe('Local Agent API', () => {
         notifyRoomIds: []
       }
     })
-    expect(duplicateLeave.status).toBe(409)
-    expect((await duplicateLeave.json()).error.code).toBe('SINGLETON_RULE')
+    expect(duplicateLeave.status).toBe(422)
 
     const deleteCustom = await request(handle, `/api/v1/automations/${created.id}`, 'DELETE')
     expect(deleteCustom.status).toBe(200)
@@ -572,53 +502,6 @@ describe('Local Agent API', () => {
     const invalidLimit = await request(handle, '/api/v1/automations/executions?limit=201')
     expect(invalidLimit.status).toBe(400)
     expect((await invalidLimit.json()).error.code).toBe('INVALID_ARGUMENT')
-  })
-
-  it('only clears target review when a valid replacement target is supplied', async () => {
-    const handle = await startServer()
-    currentStore.saveLeaveNotificationRule({
-      ...validLeaveNotificationDraft(),
-      enabled: false,
-      leaveNotification: {
-        ...validLeaveNotificationDraft().leaveNotification,
-        targetNeedsReview: true
-      }
-    })
-
-    const bypass = await request(
-      handle,
-      `/api/v1/automations/${BUILTIN_LEAVE_NOTIFICATION_RULE_ID}`,
-      'PATCH',
-      { leaveNotification: { targetNeedsReview: false } }
-    )
-    expect(bypass.status).toBe(400)
-    expect((await bypass.json()).error.code).toBe('IMMUTABLE_FIELD')
-    expect(
-      currentStore.getRule(BUILTIN_LEAVE_NOTIFICATION_RULE_ID)?.leaveNotification?.targetNeedsReview
-    ).toBe(true)
-
-    const invalidTarget = await request(
-      handle,
-      `/api/v1/automations/${BUILTIN_LEAVE_NOTIFICATION_RULE_ID}`,
-      'PATCH',
-      { leaveNotification: { target: {} } }
-    )
-    expect(invalidTarget.status).toBe(422)
-    expect(
-      currentStore.getRule(BUILTIN_LEAVE_NOTIFICATION_RULE_ID)?.leaveNotification?.targetNeedsReview
-    ).toBe(true)
-
-    const updated = await request(
-      handle,
-      `/api/v1/automations/${BUILTIN_LEAVE_NOTIFICATION_RULE_ID}`,
-      'PATCH',
-      { leaveNotification: { target: { type: 'self' } } }
-    )
-    expect(updated.status).toBe(200)
-    expect((await updated.json()).rule.leaveNotification).not.toHaveProperty('targetNeedsReview')
-    expect(
-      currentStore.getRule(BUILTIN_LEAVE_NOTIFICATION_RULE_ID)?.leaveNotification?.target
-    ).toEqual({ type: 'self' })
   })
 
   it('returns a standard persistence error and rolls back the in-memory rule on write failure', async () => {

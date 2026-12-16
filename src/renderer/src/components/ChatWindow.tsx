@@ -7,9 +7,6 @@ import { ChatStatusBar } from './chat/ChatStatusBar'
 import { DataTrustBar } from './chat/DataTrustBar'
 import { EmptyConversationState } from './chat/EmptyConversationState'
 import { MessageList } from './chat/MessageList'
-import { PersonalWechatSendDialog } from './chat/PersonalWechatSendDialog'
-import { mergeGroupExitEvents } from '../../../shared/group-exit-event-message'
-import { useGroupExitEvents } from '../hooks/useGroupExitEvents'
 
 interface ChatWindowProps {
   contact: Contact | null
@@ -43,8 +40,6 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
   onReloadAvatars,
   onLoadOlderMessages,
   onCreateGroupReport,
-  onOpenTextToSpeechSettings,
-  onOpenPersonalWechatSettings,
   onOpenLocalIndexSettings,
   isAiLoading = false,
   jumpToTime,
@@ -64,8 +59,6 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
   const [showAvatar, setShowAvatar] = useState(true)
   const [isAtLatest, setIsAtLatest] = useState(true)
   const [isReloadingAvatars, setIsReloadingAvatars] = useState(false)
-  const [sendDialogOpen, setSendDialogOpen] = useState(false)
-  const [pendingFile, setPendingFile] = useState<{ path: string; name: string } | null>(null)
   const previousScrollTopRef = useRef(0)
 
   const scrollToBottom = useCallback((): void => {
@@ -162,20 +155,8 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
     }
   }
 
-  /**
-   * 退群推断事件并入档案消息流。
-   *
-   * **先合并再过滤**：反过来的话搜索词就命中不了事件，而「谁退群了」
-   * 恰恰是最需要能被搜到的内容之一。
-   */
-  const groupExitEvents = useGroupExitEvents(contact)
-  const allMessages = React.useMemo(
-    () => (groupExitEvents.length ? mergeGroupExitEvents(messages, groupExitEvents) : messages),
-    [messages, groupExitEvents]
-  )
-
   const filteredMessages = React.useMemo(() => {
-    return allMessages.filter((msg) => {
+    return messages.filter((msg) => {
       const filterTypes = (import.meta.env.VITE_FILTER_MSG_TYPES || '')
         .split(',')
         .map((type) => type.trim())
@@ -184,25 +165,7 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
       const contentMatch = !contentFilter || msg.content.includes(contentFilter)
       return typeMatch && contentMatch
     })
-  }, [allMessages, contentFilter])
-
-  const handleOpenPersonalWechatSend = useCallback(async (): Promise<void> => {
-    try {
-      const status = await window.api.getPersonalWechatSenderStatus()
-      if (!status.canSendVoice) {
-        if (onOpenPersonalWechatSettings) {
-          onOpenPersonalWechatSettings()
-          return
-        }
-      }
-    } catch {
-      if (onOpenPersonalWechatSettings) {
-        onOpenPersonalWechatSettings()
-        return
-      }
-    }
-    setSendDialogOpen(true)
-  }, [onOpenPersonalWechatSettings])
+  }, [messages, contentFilter])
 
   if (!contact) return <EmptyConversationState />
 
@@ -217,7 +180,6 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
         isAiLoading={isAiLoading}
         onContentFilterChange={onContentFilterChange || (() => undefined)}
         onRefresh={onRefresh}
-        onTestSend={() => void handleOpenPersonalWechatSend()}
         onOpenAiSettings={onCreateGroupReport || (() => undefined)}
         onOpenLocalIndexSettings={onOpenLocalIndexSettings}
       />
@@ -247,20 +209,6 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
         onReloadAvatars={() => void handleReloadAvatars()}
         onJumpToLatest={scrollToBottom}
       />
-
-      {sendDialogOpen && (
-        <PersonalWechatSendDialog
-          contact={contact}
-          isGroupChat={isGroupChat}
-          onClose={() => {
-            setSendDialogOpen(false)
-            setPendingFile(null)
-          }}
-          onOpenTextToSpeechSettings={onOpenTextToSpeechSettings}
-          onOpenPersonalWechatSettings={onOpenPersonalWechatSettings}
-          initialFile={pendingFile}
-        />
-      )}
 
       {previewImage && (
         <ChatImageViewer

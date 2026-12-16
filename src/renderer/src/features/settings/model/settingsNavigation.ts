@@ -17,12 +17,8 @@ export const SETTINGS_NAVIGATION: SettingsNavigationGroup[] = [
   {
     label: '智能能力',
     items: [
-      { id: 'wechat-send', label: '微信发送' },
-      { id: 'wechat-action-logs', label: '发送日志' },
-      { id: 'auto-download-original-image', label: '下载原图' },
       { id: 'voice-recognition', label: '语音转文字' },
-      { id: 'text-to-speech', label: '文字转语音' },
-      { id: 'ai-model', label: 'AI 模型' }
+      { id: 'auto-download-original-image', label: '下载原图' },
     ]
   },
   {
@@ -40,8 +36,7 @@ export const SETTINGS_NAVIGATION: SettingsNavigationGroup[] = [
   {
     label: '应用',
     items: [
-      // “防撤回”已下线，不再在设置里暴露；保留 category/render case 以兼容已有页面状态。
-      // { id: 'recall-protection', label: '防撤回' },
+      { id: 'recall-protection', label: '防撤回记录' },
       { id: 'appearance', label: '外观与行为' },
       { id: 'advanced', label: '高级' },
       { id: 'about', label: '关于' }

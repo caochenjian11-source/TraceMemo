@@ -1,12 +1,9 @@
 import fs from 'fs-extra'
-import path from 'node:path'
-import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { ipcMain,shell } from 'electron'
 import { EXTENSION_IPC } from '../../shared/extensions/ipc'
 import type {
   ExtensionActionInfo,
-  ExtensionInstallResult,
-  ExtensionProjectResult,
-  ExtensionLogEntry,
+  ExtensionInstallResult,ExtensionLogEntry,
   ExtensionNotificationItem,
   ExtensionNotificationSummary,
   ExtensionOperationResult,
@@ -69,51 +66,6 @@ export function registerExtensionIpc(options: ExtensionIpcOptions): void {
     EXTENSION_IPC.detail,
     guard((extensionId: unknown): InstalledExtension | null =>
       manager().get(requireId(extensionId))
-    )
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.pickDirectory,
-    guard(async (): Promise<string | null> => {
-      const window = BrowserWindow.getFocusedWindow()
-      const result = window
-        ? await dialog.showOpenDialog(window, { properties: ['openDirectory'] })
-        : await dialog.showOpenDialog({ properties: ['openDirectory'] })
-      return result.canceled || !result.filePaths.length ? null : result.filePaths[0]
-    })
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.pickPackage,
-    guard(async (): Promise<string | null> => {
-      const window = BrowserWindow.getFocusedWindow()
-      const options: Electron.OpenDialogOptions = {
-        properties: ['openFile'],
-        filters: [
-          { name: 'TraceMemo 扩展包', extensions: ['zip', 'tmext'] },
-          { name: '全部文件', extensions: ['*'] }
-        ]
-      }
-      const result = window
-        ? await dialog.showOpenDialog(window, options)
-        : await dialog.showOpenDialog(options)
-      return result.canceled || !result.filePaths.length ? null : result.filePaths[0]
-    })
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.installDirectory,
-    guard(
-      (directory: unknown): Promise<ExtensionInstallResult> =>
-        manager().installFromDirectory(requirePath(directory))
-    )
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.installPackage,
-    guard(
-      (packagePath: unknown): Promise<ExtensionInstallResult> =>
-        manager().installFromPackage(requirePath(packagePath))
     )
   )
 
@@ -200,108 +152,8 @@ export function registerExtensionIpc(options: ExtensionIpcOptions): void {
   )
 
   ipcMain.handle(
-    EXTENSION_IPC.pickProjectDirectory,
-    guard(async (): Promise<string | null> => {
-      const window = BrowserWindow.getFocusedWindow()
-      const options: Electron.OpenDialogOptions = {
-        properties: ['openDirectory', 'createDirectory'],
-        title: '选择扩展项目目录'
-      }
-      const result = window
-        ? await dialog.showOpenDialog(window, options)
-        : await dialog.showOpenDialog(options)
-      return result.canceled || !result.filePaths.length ? null : result.filePaths[0]
-    })
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.linkDevelopment,
-    guard(
-      (directory: unknown): Promise<ExtensionInstallResult> =>
-        manager().linkDevelopmentProject(requirePath(directory))
-    )
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.reloadDevelopment,
-    guard(
-      (extensionId: unknown): Promise<ExtensionOperationResult> =>
-        manager().reloadDevelopment(requireId(extensionId))
-    )
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.unlinkDevelopment,
-    guard((payload: unknown): Promise<ExtensionOperationResult> => {
-      const input = (payload ?? {}) as { id?: unknown; keepData?: unknown }
-      return manager().unlinkDevelopment(requireId(input.id), {
-        keepData: input.keepData !== false
-      })
-    })
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.convertDevelopment,
-    guard(
-      (extensionId: unknown): Promise<ExtensionOperationResult> =>
-        manager().convertDevelopmentToInstalled(requireId(extensionId))
-    )
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.createProjectFromTemplate,
-    guard((payload: unknown): Promise<ExtensionProjectResult> => {
-      const input = (payload ?? {}) as {
-        templateId?: unknown
-        targetDirectory?: unknown
-        extensionId?: unknown
-        name?: unknown
-      }
-      return manager().createProjectFromTemplate(
-        requireTemplateId(input.templateId),
-        requirePath(input.targetDirectory),
-        {
-          extensionId: requireId(input.extensionId),
-          ...(typeof input.name === 'string' && input.name.trim()
-            ? { name: input.name.trim().slice(0, 60) }
-            : {})
-        }
-      )
-    })
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.exportInstalledAsProject,
-    guard((payload: unknown): Promise<ExtensionProjectResult> => {
-      const input = (payload ?? {}) as { id?: unknown; targetDirectory?: unknown }
-      return manager().exportInstalledAsProject(
-        requireId(input.id),
-        requirePath(input.targetDirectory)
-      )
-    })
-  )
-
-  ipcMain.handle(
     EXTENSION_IPC.actions,
     guard((): ExtensionActionInfo[] => manager().listActions())
-  )
-
-  ipcMain.handle(
-    EXTENSION_IPC.openDevelopmentSource,
-    guard(async (extensionId: unknown): Promise<ExtensionOperationResult> => {
-      const extension = manager().get(requireId(extensionId))
-      if (!extension?.development?.available) {
-        return {
-          success: false,
-          error: { code: 'EXTENSION_SOURCE_MISSING', message: '源码目录不可用' }
-        }
-      }
-      // 路径来自主进程的 registry，渲染层只能传 id，无法指定任意目录。
-      const error = await shell.openPath(extension.development.sourcePath)
-      return error
-        ? { success: false, error: { code: 'ACTION_FAILED', message: error } }
-        : { success: true }
-    })
   )
 
   ipcMain.handle(
@@ -574,11 +426,4 @@ function requireTemplateId(value: unknown): string {
   const id = String(value || '').trim()
   if (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(id)) throw new Error('模板 id 不合法')
   return id
-}
-
-function requirePath(value: unknown): string {
-  const target = String(value || '').trim()
-  if (!target || target.length > 4_096) throw new Error('路径不合法')
-  if (!path.isAbsolute(target)) throw new Error('必须使用绝对路径')
-  return target
 }

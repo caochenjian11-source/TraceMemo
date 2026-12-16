@@ -51,7 +51,6 @@ vi.mock('../../src/main/services/agent-hub-service', () => ({
 
 import {
   startHttpServer,
-  setAgentTaskInspector,
   type HttpServerHandle
 } from '../../src/main/http-server'
 import { MessageEventBroker } from '../../src/main/services/message-event-broker'
@@ -437,47 +436,12 @@ describe('GET /api/v1/events/messages', () => {
   })
 })
 
-describe('GET /api/v1/agent-tasks', () => {
-  const record = {
-    id: 'task-1',
-    provider: 'workbuddy',
-    conversationId: CONVERSATION_A,
-    triggerKey: `${SESSION_A}:100`,
-    prompt: '写日报',
-    status: 'submitted' as const,
-    createdAt: 1,
-    updatedAt: 2,
-    externalMessageId: 'msg-1',
-    replies: [{ messageId: 'm2', role: 'assistant' as const, text: '好了' }]
-  }
-
-  afterEach(() => setAgentTaskInspector(undefined))
-
-  it('需要 Bearer；返回安全视图，不泄露 triggerKey 与 username', async () => {
-    setAgentTaskInspector({
-      list: () => [record],
-      get: (id) => (id === record.id ? record : undefined)
+describe('已停用的工作台接口', () => {
+  it.each(['agent-tasks','agent-tasks/missing','agent/status','wechat/send','automations','scheduled-reports'])('不再注册 %s', async route => {
+    const handle = await startFixtureServer(makeBroker())
+    const response = await fetch(`http://${handle.host}:${handle.port}/api/v1/${route}`, {
+      headers: { Authorization: `Bearer ${TOKEN}` }
     })
-    const handle = await startFixtureServer(makeBroker())
-    const url = `http://${handle.host}:${handle.port}/api/v1/agent-tasks`
-
-    expect((await fetch(url)).status).toBe(401)
-
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${TOKEN}` } })
-    expect(response.status).toBe(200)
-    const body = await response.json()
-    expect(body).toMatchObject({ count: 1, tasks: [{ id: 'task-1', status: 'submitted' }] })
-    expect(JSON.stringify(body)).not.toContain('triggerKey')
-    expect(JSON.stringify(body)).not.toContain(SESSION_A)
-  })
-
-  it('单任务不存在时 404', async () => {
-    setAgentTaskInspector({ list: () => [], get: () => undefined })
-    const handle = await startFixtureServer(makeBroker())
-    const response = await fetch(
-      `http://${handle.host}:${handle.port}/api/v1/agent-tasks/missing`,
-      { headers: { Authorization: `Bearer ${TOKEN}` } }
-    )
     expect(response.status).toBe(404)
   })
 })

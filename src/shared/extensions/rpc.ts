@@ -125,22 +125,6 @@ export interface ExtensionHostActionResult {
   error?: ExtensionErrorPayload
 }
 
-export interface ExtensionHostTestSend {
-  type: 'test-send'
-  version: number
-  requestId: string
-  params: Record<string, unknown>
-}
-
-export interface ExtensionHostTestResult {
-  type: 'test-result'
-  version: number
-  requestId: string
-  ok: boolean
-  result?: unknown
-  error?: ExtensionErrorPayload
-}
-
 export interface ExtensionHostLog {
   type: 'log'
   version: number
@@ -218,7 +202,6 @@ export type ExtensionHostOutboundMessage =
   | ExtensionHostRegisterAction
   | ExtensionHostLog
   | ExtensionHostActionResult
-  | ExtensionHostTestResult
   | ExtensionHostPageResult
   | ExtensionHostRoutingMatchResult
   | ExtensionHostRoutingExecuteResult
@@ -230,8 +213,6 @@ export type ExtensionHostInboundMessage =
   | ExtensionHostCallResult
   | ExtensionHostEvent
   | ExtensionHostInvokeAction
-  | ExtensionHostTestSend
-  | ExtensionHostTestResult
   | ExtensionHostPageRequest
   | ExtensionHostRoutingMatch
   | ExtensionHostRoutingExecute

@@ -355,4 +355,7 @@ async function defaultPersonalSender(): Promise<
 }
 
 /** 兼容性名称。 */
-export const wechatSendGateway = new WechatSendGateway()
+// The customer-service workspace only delivers through the configured WeCom bot.
+export const wechatSendGateway = new WechatSendGateway({
+  sendPersonal: async () => { throw new Error('个人微信发送已停用，请使用企微推送管理') }
+})

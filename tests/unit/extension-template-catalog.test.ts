@@ -16,7 +16,8 @@ const {
 } = require('../../scripts/build-extension-templates.cjs')
 
 /** 官方模板清单以构建脚本为准，新增模板时这里不需要再改一遍。 */
-const TEMPLATE_IDS = TEMPLATE_SPECS.map((spec) => spec.id).sort()
+const fixtures = [...TEMPLATE_SPECS, { ...TEMPLATE_SPECS[0],id:'morning-digest',dir:'morning-digest' }]
+const TEMPLATE_IDS = fixtures.map((spec) => spec.id).sort()
 
 /** 模板版本来自 manifest，避免每次升版本都要改断言。 */
 function manifestVersion(dir: string): string {
@@ -43,13 +44,28 @@ interface Harness {
 }
 
 function setup(
-  options: { records?: ExtensionRegistryRecord[]; platform?: NodeJS.Platform } = {}
+  options: {
+    records?: ExtensionRegistryRecord[]
+    platform?: NodeJS.Platform
+    external?: boolean
+  } = {}
 ): Harness {
   const work = tempRoot()
   const sourceRoot = path.join(work, 'examples')
   fs.copySync(path.join(process.cwd(), 'examples/extensions'), sourceRoot)
   const templateRoot = path.join(work, 'templates')
   buildTemplates({
+    specs: fixtures.map((spec) =>
+      options.external && spec.id === 'morning-digest'
+        ? {
+            ...spec,
+            requires: {
+              python: true,
+              externalScript: { required: true, path: 'scripts/parser.py' }
+            }
+          }
+        : spec
+    ),
     sourceRoot,
     outputDir: templateRoot,
     lockFile: path.join(work, 'lock.json')
@@ -71,7 +87,7 @@ function setup(
 
 function record(overrides: Partial<ExtensionRegistryRecord>): ExtensionRegistryRecord {
   return {
-    id: 'com.example.keyword-bot',
+    id: 'com.example.smart-monitor',
     version: '1.0.1',
     apiVersion: '1',
     enabled: false,
@@ -79,7 +95,7 @@ function record(overrides: Partial<ExtensionRegistryRecord>): ExtensionRegistryR
     installedAt: 1,
     updatedAt: 1,
     source: 'template',
-    templateId: 'keyword-bot',
+    templateId: 'smart-monitor',
     templateVersion: '1.0.1',
     ...overrides
   }
@@ -92,20 +108,20 @@ describe('官方模板目录', () => {
     expect(list.map((item) => item.template.templateId).sort()).toEqual(TEMPLATE_IDS)
     expect(list.every((item) => item.state === 'not-installed')).toBe(true)
     // 版本来自 manifest，不是硬编码。
-    const keyword = list.find((item) => item.template.templateId === 'keyword-bot')
-    expect(keyword?.template.version).toBe(manifestVersion('keyword-bot'))
+    const keyword = list.find((item) => item.template.templateId === 'smart-monitor')
+    expect(keyword?.template.version).toBe(manifestVersion('smart-monitor'))
   })
 
   it('已安装同版本显示 installed，本地版本更新时也视为已安装', async () => {
     const { catalog } = setup({
       records: [
-        record({ version: manifestVersion('keyword-bot') }),
-        record({ id: 'com.example.douyin-sender', version: '9.9.9', templateId: 'douyin-sender' })
+        record({ version: manifestVersion('smart-monitor') }),
+        record({ id: 'com.example.morning-digest', version: '9.9.9', templateId: 'morning-digest' })
       ]
     })
     const list = await catalog.list()
-    expect(list.find((item) => item.template.templateId === 'keyword-bot')?.state).toBe('installed')
-    expect(list.find((item) => item.template.templateId === 'douyin-sender')?.state).toBe(
+    expect(list.find((item) => item.template.templateId === 'smart-monitor')?.state).toBe('installed')
+    expect(list.find((item) => item.template.templateId === 'morning-digest')?.state).toBe(
       'installed'
     )
   })
@@ -113,7 +129,7 @@ describe('官方模板目录', () => {
   it('模板版本更高时显示 update-available', async () => {
     const { catalog } = setup({ records: [record({ version: '0.9.0' })] })
     const list = await catalog.list()
-    expect(list.find((item) => item.template.templateId === 'keyword-bot')?.state).toBe(
+    expect(list.find((item) => item.template.templateId === 'smart-monitor')?.state).toBe(
       'update-available'
     )
   })
@@ -121,7 +137,7 @@ describe('官方模板目录', () => {
   it('同 ID 的非模板扩展显示 conflict，不会自动接管', async () => {
     const { catalog } = setup({ records: [record({ source: 'directory' })] })
     const list = await catalog.list()
-    const keyword = list.find((item) => item.template.templateId === 'keyword-bot')
+    const keyword = list.find((item) => item.template.templateId === 'smart-monitor')
     expect(keyword?.state).toBe('conflict')
     expect(keyword?.message).toContain('不会自动替换')
   })
@@ -137,7 +153,7 @@ describe('官方模板目录', () => {
     const zipPath = path.join(
       root,
       'templates',
-      `keyword-bot-${manifestVersion('keyword-bot')}.zip`
+      `smart-monitor-${manifestVersion('smart-monitor')}.zip`
     )
     const original = fs.readFileSync(zipPath)
     fs.writeFileSync(zipPath, Buffer.concat([original, Buffer.from('tampered')]))
@@ -152,50 +168,51 @@ describe('官方模板目录', () => {
       probeChrome: () => '/usr/bin/chrome'
     })
     const list = await fresh.list()
-    expect(list.find((item) => item.template.templateId === 'keyword-bot')?.state).toBe('damaged')
-    await expect(fresh.resolveZip('keyword-bot')).rejects.toMatchObject({
+    expect(list.find((item) => item.template.templateId === 'smart-monitor')?.state).toBe('damaged')
+    await expect(fresh.resolveZip('smart-monitor')).rejects.toMatchObject({
       code: 'EXTENSION_INSTALL_FAILED'
     })
   })
 
   it('依赖检测区分「必填缺失」与「安装后再检测」', async () => {
-    const { catalog } = setup()
+    const { catalog } = setup({ external: true })
     const list = await catalog.list()
-    const douyin = list.find((item) => item.template.templateId === 'douyin-sender')
-    const scriptCheck = douyin?.dependencies.checks.find((check) => check.id === 'externalScript')
+    const digest = list.find((item) => item.template.templateId === 'morning-digest')
+    const scriptCheck = digest?.dependencies.checks.find((check) => check.id === 'externalScript')
     // 未安装时不判定为缺失，只提示「安装后检测」。
     expect(scriptCheck?.ok).toBe(false)
     expect(scriptCheck?.blocking).toBe(false)
     expect(scriptCheck?.detail).toContain('安装后检测')
     // Python / Chrome 已由注入的探测返回可用。
-    expect(douyin?.dependencies.checks.find((check) => check.id === 'python')?.ok).toBe(true)
-    expect(douyin?.dependencies.ready).toBe(true)
+    expect(digest?.dependencies.checks.find((check) => check.id === 'python')?.ok).toBe(true)
+    expect(digest?.dependencies.ready).toBe(true)
 
-    const keyword = list.find((item) => item.template.templateId === 'keyword-bot')
+    const keyword = list.find((item) => item.template.templateId === 'smart-monitor')
     expect(keyword?.dependencies.checks).toEqual([])
     expect(keyword?.dependencies.ready).toBe(true)
   })
 
   it('已安装但缺少解析脚本时，依赖为未就绪', async () => {
     const { catalog, records, root } = setup({
+      external: true,
       records: [
-        record({ id: 'com.example.douyin-sender', version: '1.0.5', templateId: 'douyin-sender' })
+        record({ id: 'com.example.morning-digest', version: '1.0.5', templateId: 'morning-digest' })
       ]
     })
     records.set(
-      'com.example.douyin-sender',
+      'com.example.morning-digest',
       record({
-        id: 'com.example.douyin-sender',
+        id: 'com.example.morning-digest',
         version: '1.0.5',
-        templateId: 'douyin-sender'
+        templateId: 'morning-digest'
       })
     )
-    fs.ensureDirSync(path.join(root, 'extensions', 'com.example.douyin-sender'))
+    fs.ensureDirSync(path.join(root, 'extensions', 'com.example.morning-digest'))
     const list = await catalog.list()
-    const douyin = list.find((item) => item.template.templateId === 'douyin-sender')
-    const scriptCheck = douyin?.dependencies.checks.find((check) => check.id === 'externalScript')
+    const digest = list.find((item) => item.template.templateId === 'morning-digest')
+    const scriptCheck = digest?.dependencies.checks.find((check) => check.id === 'externalScript')
     expect(scriptCheck?.ok).toBe(false)
     expect(scriptCheck?.blocking).toBe(true)
-    expect(douyin?.dependencies.ready).toBe(false)
+    expect(digest?.dependencies.ready).toBe(false)
   })
 })

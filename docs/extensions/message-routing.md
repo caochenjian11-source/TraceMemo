@@ -25,8 +25,6 @@
 | 扩展 | 模式 | 优先级 |
 | --- | --- | --- |
 | `com.example.morning-digest` | exclusive | 10 |
-| `com.example.video-api-bot` | exclusive | 20 |
-| `com.example.douyin-sender` | exclusive | 30 |
 | `com.example.keyword-bot` | exclusive | 40 |
 | `com.example.group-chat-bot` | fallback | 90 |
 | `com.example.smart-monitor` | observer | 100 |

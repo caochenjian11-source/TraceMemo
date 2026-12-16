@@ -91,11 +91,6 @@ export const DEFAULT_ROUTING_ENTRIES: ReadonlyArray<{
   mode: ExtensionRoutingMode
   priority: number
 }> = Object.freeze([
-  { extensionId: 'com.example.morning-digest', mode: 'exclusive', priority: 10 },
-  { extensionId: 'com.example.video-api-bot', mode: 'exclusive', priority: 20 },
-  { extensionId: 'com.example.douyin-sender', mode: 'exclusive', priority: 30 },
-  { extensionId: 'com.example.keyword-bot', mode: 'exclusive', priority: 40 },
-  { extensionId: 'com.example.group-chat-bot', mode: 'fallback', priority: 90 },
   { extensionId: 'com.example.smart-monitor', mode: 'observer', priority: 100 }
 ])
 

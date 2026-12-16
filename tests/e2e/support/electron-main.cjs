@@ -312,23 +312,6 @@ const handle = (channel, fn) => {
 }
 let contactReadCount = 0
 
-const groupExitEvent = {
-  id: 'fixture-exit-event',
-  contactId: 'group-regular-md5',
-  roomId: 'group_regular@chatroom',
-  groupName: '产品测试群',
-  memberWxid: 'wxid_fixture_member',
-  memberName: '测试成员',
-  wechatName: '测试成员微信名',
-  groupRemark: '测试成员群备注',
-  contactRemark: '测试成员通讯录备注',
-  previousCount: 240,
-  currentCount: 239,
-  delta: -1,
-  message: '测试成员退出了产品测试群',
-  detectedAt: fixtureNowMs - 60 * 1000
-}
-
 const extensionFixtures = [
   {
     id: 'com.example.keyword-bot',
@@ -566,66 +549,6 @@ handle('extension:notificationsClear', (extensionId) => {
   }
   return { removed }
 })
-let groupExitMonitorState = {
-  enabled: connected,
-  events: [groupExitEvent],
-  running: connected,
-  nativeMonitorActive: connected,
-  monitoredGroupCount: 2,
-  monitorSelectionConfigured: true,
-  monitoredRoomIds: ['group_regular@chatroom', 'group_folded@chatroom'],
-  lastCheckedAt: fixtureNowMs - 30 * 1000,
-  lastReadAt: 0,
-  unreadCount: 1
-}
-const cloneGroupExitMonitorState = () => ({
-  ...groupExitMonitorState,
-  events: groupExitMonitorState.events.map((event) => ({ ...event })),
-  unreadCount: groupExitMonitorState.events.filter(
-    (event) => event.detectedAt > groupExitMonitorState.lastReadAt
-  ).length
-})
-handle('group-exit-monitor:getState', () => cloneGroupExitMonitorState())
-// 只保存**监控范围**：通知配置已迁到自动化规则。
-handle('group-exit-monitor:setGroups', (roomIds) => {
-  const selected = Array.isArray(roomIds)
-    ? roomIds.filter((roomId) => typeof roomId === 'string' && roomId.endsWith('@chatroom'))
-    : []
-  groupExitMonitorState = {
-    ...groupExitMonitorState,
-    monitorSelectionConfigured: true,
-    monitoredRoomIds: [...new Set(selected)],
-    monitoredGroupCount: selected.length,
-    lastCheckedAt: fixtureNowMs
-  }
-  return cloneGroupExitMonitorState()
-})
-handle('group-exit-monitor:checkNow', () => {
-  groupExitMonitorState = {
-    ...groupExitMonitorState,
-    lastCheckedAt: fixtureNowMs
-  }
-  return cloneGroupExitMonitorState()
-})
-handle('group-exit-monitor:clearEvents', () => {
-  groupExitMonitorState = {
-    ...groupExitMonitorState,
-    events: [],
-    lastReadAt: fixtureNowMs
-  }
-  return cloneGroupExitMonitorState()
-})
-handle('group-exit-monitor:markRead', (readAt) => {
-  const requestedAt = Number(readAt)
-  groupExitMonitorState = {
-    ...groupExitMonitorState,
-    lastReadAt: Math.max(
-      groupExitMonitorState.lastReadAt,
-      Number.isFinite(requestedAt) && requestedAt > 0 ? requestedAt : fixtureNowMs
-    )
-  }
-  return cloneGroupExitMonitorState()
-})
 
 // ---- Automation v1（@我生成日报）----
 //
@@ -668,39 +591,6 @@ const builtinDailyReportRule = () => ({
   updatedAt: fixtureNowMs
 })
 
-/*
- * ⚠️ 这里的默认值必须与 `src/shared/automation.ts` 的
- * `createDefaultLeaveNotificationRule()` **逐字一致**。
- *
- * 它扮演"一个全新安装的 main 进程"：一旦漂移，E2E 与截图验证的就不是真实默认行为。
- * 由 `tests/integration/automation-default-contract.test.ts` 锁住。
- */
-let leaveNotificationRule = {
-  id: 'builtin-leave-notification',
-  name: '退群通知',
-  enabled: true,
-  ruleType: 'leave_notification',
-  trigger: 'message',
-  scope: 'group',
-  conditions: {
-    requireMentionMe: false,
-    keyword: '',
-    keywordMatchMode: 'contains',
-    conversationIds: [],
-    ignoreSelf: true
-  },
-  actions: [],
-  cooldownSeconds: 0,
-  replyDelaySeconds: 2,
-  leaveNotification: {
-    // 默认目标 = 当前群聊（旧退群监控通知的原始行为）。
-    target: { type: 'source_chat' },
-    template:
-      '[退群监测]\n\n群聊: {groupName}\n\n用户: {user}\n\n群备注: {groupRemark}\n\n微信号: {wxid}\n\n人数: {previousCount} -> {currentCount}\n\n退群时间: {time}'
-  },
-  createdAt: fixtureNowMs,
-  updatedAt: fixtureNowMs
-}
 
 /** 「指定好友」候选：个人联系人，排除群 / 公众号 / 文件传输助手 / 自己。 */
 const sendableContactOptions = () =>
@@ -741,7 +631,6 @@ let automationRuleSequence = 0
 let scheduledReportNotificationEnabled = false
 handle('automation:listRules', () => [
   builtinDailyReportRule(),
-  structuredClone(leaveNotificationRule),
   ...scheduledReportRules.map((rule) => structuredClone(rule))
 ])
 handle('automation:createRule', (draft) => {
@@ -834,21 +723,6 @@ handle('automation:listGroups', () => automationGroupOptions())
 handle('automation:listExecutions', () => [])
 handle('automation:clearExecutions', () => true)
 handle('automation:listSendableContacts', () => sendableContactOptions())
-handle('automation:saveLeaveNotificationRule', (draft) => {
-  leaveNotificationRule = {
-    ...leaveNotificationRule,
-    ...(draft && typeof draft === 'object' ? draft : {}),
-    id: 'builtin-leave-notification',
-    ruleType: 'leave_notification',
-    updatedAt: fixtureNowMs
-  }
-  if (leaveNotificationRule.leaveNotification) {
-    const { targetNeedsReview, ...rest } = leaveNotificationRule.leaveNotification
-    void targetNeedsReview
-    leaveNotificationRule.leaveNotification = rest
-  }
-  return structuredClone(leaveNotificationRule)
-})
 
 /*
  * 定时日报任务。

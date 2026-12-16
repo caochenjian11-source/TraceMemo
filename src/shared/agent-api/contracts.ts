@@ -25,7 +25,6 @@ export interface ApplicationCapabilities {
     ruleTypes: AutomationRuleType[]
     operations: string[]
   }
-  groupExitMonitor: CapabilityAvailability
   groupStats: CapabilityAvailability
   wechat: {
     personal: CapabilityAvailability & {

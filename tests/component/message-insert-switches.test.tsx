@@ -27,17 +27,6 @@ function makeSnapshot(ready: number, total: number): MsgInsertSwitchesSnapshot {
         notReadyRooms: [],
         totalShards: 1,
         targetShards: 1
-      },
-      group_exit_notice: {
-        name: 'group_exit_notice',
-        mode: 'event',
-        desiredEnabled: true,
-        effectiveEnabled: true,
-        readyInstallableRooms: 1,
-        totalInstallableRooms: 1,
-        notReadyRooms: [],
-        totalShards: 0,
-        targetShards: 0
       }
     }
   } as unknown as MsgInsertSwitchesSnapshot

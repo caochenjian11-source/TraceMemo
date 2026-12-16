@@ -63,6 +63,14 @@ export function MessageBubble({
       >
         {isVoice && message.sessionId ? (
           <VoicePlayer
+            key={JSON.stringify([
+              message.sessionId,
+              message.localId,
+              message.createTime,
+              message.serverId
+            ])}
+            autoTranscribe={!message.recalled && message.localId !== undefined}
+            initialTranscript={message.recalled ? undefined : message.voiceTranscript}
             sessionId={message.sessionId}
             localId={message.localId || 0}
             createTime={message.createTime || 0}

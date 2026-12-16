@@ -57,7 +57,7 @@ export function FirstUseWelcome({
             ✦
           </span>
           <span className="min-w-0 flex-1">
-            <strong className="block text-sm">试试 AI 群聊日报</strong>
+            <strong className="block text-sm">试试 AI 总结</strong>
             <small className="mt-0.5 block text-xs text-primary-foreground/75">
               选择一个群聊，看看最近聊了什么
             </small>
@@ -69,10 +69,10 @@ export function FirstUseWelcome({
 
         <div className="mt-3 flex flex-wrap gap-2">
           <Button variant="ghost" size="sm" onClick={dismiss}>
-            查看聊天记录
+            进入工作台
           </Button>
           <Button variant="ghost" size="sm" onClick={onOpenSearch}>
-            问问你的微信
+            查看重要消息
           </Button>
         </div>
 

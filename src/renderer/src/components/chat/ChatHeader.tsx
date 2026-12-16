@@ -1,9 +1,8 @@
 import React, { useState } from 'react'
 import { Contact } from '../../../../shared/types'
-import { Button, IconButton, Tooltip, TooltipContent, TooltipTrigger } from '../ui'
+import { Button, IconButton } from '../ui'
 import { ConversationContentSearch } from './ConversationContentSearch'
-import { AiIcon, RefreshIcon, SearchIcon, SendIcon, StatsIcon } from './icons'
-import { supportsPersonalWechatSend } from '../../utils/runtime-environment'
+import { AiIcon, RefreshIcon, SearchIcon, StatsIcon } from './icons'
 import { GroupMemberStatsDialog } from '../group-stats/GroupMemberStatsDialog'
 
 interface ChatHeaderProps {
@@ -15,7 +14,7 @@ interface ChatHeaderProps {
   isAiLoading: boolean
   onContentFilterChange: (value: string) => void
   onRefresh?: () => void
-  onTestSend: () => void
+  onTestSend?: () => void
   onOpenAiSettings: () => void
   /** 跳到「设置 · 本地索引」（群统计发现索引没追平时用）。 */
   onOpenLocalIndexSettings?: () => void
@@ -30,7 +29,6 @@ export function ChatHeader({
   isAiLoading,
   onContentFilterChange,
   onRefresh,
-  onTestSend,
   onOpenAiSettings,
   onOpenLocalIndexSettings
 }: ChatHeaderProps): React.ReactElement {
@@ -98,51 +96,18 @@ export function ChatHeader({
             <span>群发言统计</span>
           </Button>
         ) : null}
-        {supportsPersonalWechatSend ? (
-          <Button
-            variant="outline"
-            size="sm"
-            className="chat-header-text-action"
-            aria-label="文字转语音"
-            title="文字转语音"
-            onClick={onTestSend}
-          >
-            <SendIcon />
-            <span>文字转语音</span>
-          </Button>
-        ) : (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span tabIndex={0} aria-label="仅支持 macOS 和 Windows">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="chat-header-text-action"
-                  aria-label="文字转语音"
-                  title="文字转语音"
-                  onClick={onTestSend}
-                  disabled
-                >
-                  <SendIcon />
-                  <span>文字转语音</span>
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>仅支持 macOS 和 Windows</TooltipContent>
-          </Tooltip>
-        )}
         <Button
           variant="default"
           size="sm"
           className="chat-header-text-action"
-          aria-label={isAiLoading ? '生成中' : '生成 AI 日报'}
+          aria-label={isAiLoading ? '生成中' : 'AI 总结'}
           onClick={onOpenAiSettings}
           disabled={isAiLoading}
           aria-busy={isAiLoading}
-          title={isGroupChat ? '生成 AI 日报' : 'AI 日报当前仅支持群聊'}
+          title={isGroupChat ? 'AI 总结' : '选择要总结的群聊'}
         >
           <AiIcon />
-          <span>{isAiLoading ? '生成中' : '生成 AI 日报'}</span>
+          <span>{isAiLoading ? '生成中' : 'AI 总结'}</span>
         </Button>
       </div>
       {isGroupChat ? (

@@ -14,7 +14,7 @@ import {
 /**
  * 定时日报的**目标解析**（薄适配层）。
  *
- * 判定逻辑在 `automation-wechat-target.ts`，与退群通知**共用同一份**。
+ * 判定逻辑在 `automation-wechat-target.ts`。
  * 差异只有一处：来源会话不是"事件所在群"，而是**这条规则配置的日报来源群**。
  */
 
@@ -72,10 +72,7 @@ export function scheduledReportSourceConversationId(
   config: ScheduledReportAutomationConfig | undefined,
   contacts: AutomationTargetContact[]
 ): string | undefined {
-  return resolveGroupConversationId(
-    String(config?.report?.sourceConversationId || ''),
-    contacts
-  )
+  return resolveGroupConversationId(String(config?.report?.sourceConversationId || ''), contacts)
 }
 
 export { scheduledReportTargetLabel }

@@ -56,8 +56,6 @@ const HELPER_NAME = 'tm-wcdb-config-helper'
 const HELPER_TIMEOUT_MS = 60_000
 /** 分片里规则的名字（与 native 侧一致） */
 const RULE_CAPTURE = '_tm_msg_insert_capture'
-/* notice 规则只装在 winner 分片、且不参与就绪判据，读路径不需要它的名字。
- * 退群已改事件驱动，不再有 queue 规则（常量已退役）。 */
 
 /**
  * 规则名在 native 侧按会话加了后缀。
@@ -74,9 +72,7 @@ function ruleName(base: string, roomId: string): string {
 
 const SWITCH_SCOPE: Record<MsgInsertSwitchName, MsgInsertScope> = {
   // 防撤回：群聊和私聊都要覆盖，所以目标是「全部可定位会话」
-  recall_notice: 'all_sessions',
-  // 退群提示：任意群有人退出都要提示，所以目标是「全部群聊」（与退群监控的勾选无关）
-  group_exit_notice: 'all_group_chats'
+  recall_notice: 'all_sessions'
 }
 
 interface HelperRunResult {
@@ -96,36 +92,10 @@ function messageTableFor(roomId: string): string {
   return `Msg_${md5Hex(roomId)}`
 }
 
-export const SWITCH_MODE: Record<MsgInsertSwitchName, 'rules' | 'event'> = {
+export const SWITCH_MODE: Record<MsgInsertSwitchName, 'rules'> = {
   // 防撤回靠装规则
-  recall_notice: 'rules',
-  // 退群提示靠事件驱动的一次性插入，不装规则
-  group_exit_notice: 'event'
+  recall_notice: 'rules'
 }
-
-/**
- * 事件驱动型开关的状态。
- *
- * 它没有 room / shard 维度（不装规则），所以 room 计数一律为 0 —— UI 据此不显示
- * 「N / M 已启用」。desired 与 effective 同值：这条路径没有「值写了对但规则没装」
- * 的中间态，插入失败会记在 service 的 recent 里，不影响开关本身。
- */
-export function eventModeStatus(
-  name: MsgInsertSwitchName,
-  enabled: boolean,
-  monitoredRoomCount = 0
-): MsgInsertSwitchStatus {
-  const status = emptyMsgInsertStatus(name)
-  status.mode = 'event'
-  status.desiredEnabled = enabled
-  status.effectiveEnabled = enabled
-  status.operationOk = true
-  /* 事件驱动型没有「预装规则覆盖率」。这里给的只是**监控范围**，
-   * 用来告诉用户「开了之后哪些群的退群会被插提示」，不是覆盖率。 */
-  status.monitoredRoomCount = monitoredRoomCount
-  return status
-}
-
 export function emptyMsgInsertStatus(
   name: MsgInsertSwitchName,
   errorCode?: MsgInsertErrorCode,
@@ -348,15 +318,11 @@ function describeFailure(json: Record<string, unknown>): string {
 
 export interface MsgInsertScopeInput {
   client: Wcdb4Client
-  /** 退群监控当前选中的群（来自 group-exit-monitor 服务，不在这里另维护一份） */
-  monitoredRoomIds: string[]
 }
 
 /**
  * 解析某个开关的目标会话集合。
  *
- * - group_exit_notice → 全部群聊（事件驱动：真实范围由 GroupExitMonitorService 持有，
- *   退群监控勾选的群只决定「哪些群的退群走自动化通知」）
  * - recall_notice     → 全部可定位会话（群聊 + 私聊）
  */
 export function resolveTargetRooms(
@@ -364,31 +330,6 @@ export function resolveTargetRooms(
   name: MsgInsertSwitchName
 ): { scope: MsgInsertScope; rooms: string[]; error?: string } {
   const scope = SWITCH_SCOPE[name]
-  if (scope === 'monitored_rooms') {
-    const rooms = Array.from(new Set(input.monitoredRoomIds.filter(Boolean)))
-    return { scope, rooms }
-  }
-  if (scope === 'all_group_chats') {
-    /* 事件驱动型：不装规则，真实范围由 GroupExitMonitorService 持有。
-     * 这里回一份群聊清单只为状态展示口径一致（调用方不拿它装规则）。 */
-    try {
-      const rooms = Array.from(
-        new Set(
-          input.client
-            .getSessions()
-            .map((session) => String(session.username || '').trim())
-            .filter((username) => username.endsWith('@chatroom'))
-        )
-      )
-      return { scope, rooms }
-    } catch (error) {
-      return {
-        scope,
-        rooms: [],
-        error: error instanceof Error ? error.message : String(error)
-      }
-    }
-  }
   try {
     const rooms = Array.from(
       new Set(
@@ -497,9 +438,7 @@ export function readMsgInsertSwitches(input: MsgInsertScopeInput): MsgInsertSwit
     const read = input.client.getMsgInsertSwitches(shard.dbPath)
     valuesByShard.set(
       shard.shard,
-      read.success && read.switches
-        ? read.switches
-        : { recall_notice: false, group_exit_notice: false }
+      read.success && read.switches ? read.switches : { recall_notice: false }
     )
   }
 
@@ -624,16 +563,10 @@ export interface MsgInsertApplyInput extends MsgInsertScopeInput {
 export async function applyMsgInsertSwitch(
   input: MsgInsertApplyInput
 ): Promise<MsgInsertApplyResult> {
-  /*
-   * 防御：事件驱动型开关（退群提示）**不允许**走规则路径。
-   *
-   * 它没有 per-room 规则，走 apply 只会把 `_tm_config.group_exit_notice` 写成 1 ——
-   * 一个写了也没人读的脏值，界面还会显示成关闭。
-   */
-  if (SWITCH_MODE[input.name] !== 'rules') {
+  if (input.name !== 'recall_notice') {
     return {
       success: false,
-      status: eventModeStatus(input.name, false),
+      status: emptyMsgInsertStatus('recall_notice'),
       errorCode: 'UNSUPPORTED_SWITCH',
       message: '这个开关不走规则路径'
     }
@@ -660,9 +593,13 @@ export async function applyMsgInsertSwitch(
   if (isMacNativeRuntimeUnavailable()) {
     return {
       success: false,
-      status: emptyMsgInsertStatus(input.name, 'HELPER_NOT_FOUND', '微信内消息插入仅在 TraceMemo 具备发送能力时开放'),
+      status: emptyMsgInsertStatus(
+        input.name,
+        'HELPER_NOT_FOUND',
+        '微信内消息插入仅在 TraceMemo 具备发送能力时开放'
+      ),
       errorCode: 'HELPER_NOT_FOUND',
-      message: '微信内防撤回与退群消息插入仅在 TraceMemo 具备发送能力时开放；退群检测和历史记录不受影响'
+      message: '微信内防撤回提示仅在 TraceMemo 具备发送能力时开放'
     }
   }
   const helperPath = resolveHelperPath()
@@ -695,7 +632,7 @@ export async function applyMsgInsertSwitch(
       '--action',
       'apply',
       '--switch',
-      input.name === 'recall_notice' ? 'recall' : 'group_exit',
+      'recall',
       '--value',
       input.enabled ? '1' : '0'
     ],
@@ -735,7 +672,6 @@ export async function applyMsgInsertSwitch(
 /**
  * 轻量 reconciliation：把目标会话缺失的规则补齐，**不动开关值**。
  *
- * 触发时机：启动连库后 / 退群监控群列表变化后 / 用户打开开关时。
  * 微信新建 message_4.db 并把某个目标群的新表放进去时，下一次触发就会自动补上。
  */
 export async function reconcileMsgInsertRules(
@@ -761,16 +697,7 @@ export async function reconcileMsgInsertRules(
   if (shards.length === 0) {
     return { done: false, rooms: 0, written: 0, errorCode: 'DATABASE_UNAVAILABLE' }
   }
-  /*
-   * 目标会话 = 退群监控选中的群 ∪ 调用方额外指定的会话。
-   * 清残留与规则定义自愈都复用这条链路，只是换会话集合。
-   */
-  const rooms = Array.from(
-    new Set([
-      ...input.monitoredRoomIds.filter(Boolean),
-      ...(input.extraRooms || []).filter(Boolean)
-    ])
-  )
+  const rooms = Array.from(new Set([...(input.extraRooms || []).filter(Boolean)]))
   if (rooms.length === 0) return { done: true, rooms: 0, written: 0 }
 
   const run = await runHelper(

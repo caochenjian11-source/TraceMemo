@@ -1748,3 +1748,19 @@
   opacity: 0.35;
   cursor: default;
 }
+
+.app-shell .extension-detail.complaint-standalone {
+  grid-area: auto;
+  box-sizing: border-box;
+  height: 100%;
+  width: 100%;
+}
+.app-shell .extension-sidebar .extension-list {
+  flex: 1 1 auto;
+}
+.app-shell .extension-sidebar .extension-list-item {
+  flex-shrink: 0;
+}
+.app-shell .extension-template-list > :only-child {
+  grid-column: 1 / -1;
+}

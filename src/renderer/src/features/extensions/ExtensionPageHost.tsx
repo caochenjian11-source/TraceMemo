@@ -9,8 +9,11 @@ import type {
 } from '../../../../shared/extensions/types'
 import { Button } from '../../components/ui'
 
+export const ImportantJumpContext = React.createContext<((id: string) => void) | null>(null)
+
 interface ExtensionPageHostProps {
   descriptor: ExtensionPageDescriptor
+  embedded?: boolean
   onBack: () => void
 }
 
@@ -23,8 +26,10 @@ interface ExtensionPageHostProps {
  */
 export function ExtensionPageHost({
   descriptor,
+  embedded,
   onBack
 }: ExtensionPageHostProps): React.ReactElement {
+  const openImportant = React.useContext(ImportantJumpContext)
   const frameRef = React.useRef<HTMLIFrameElement | null>(null)
   const [loaded, setLoaded] = React.useState(false)
   const [slow, setSlow] = React.useState(false)
@@ -39,6 +44,14 @@ export function ExtensionPageHost({
     const onMessage = (event: MessageEvent): void => {
       const frame = frameRef.current
       if (!frame || event.source !== frame.contentWindow) return
+      if (
+        descriptor.extensionId === 'com.example.smart-monitor' &&
+        event.data?.type === 'review:open-important-message'
+      ) {
+        const id = event.data.id
+        if (typeof id === 'string' && id.startsWith('message:') && id.length <= 128) openImportant?.(id)
+        return
+      }
       if (!isExtensionPageBridgeRequest(event.data)) return
       const request = event.data
       if (request.extensionId !== descriptor.extensionId) return
@@ -76,7 +89,7 @@ export function ExtensionPageHost({
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [descriptor.extensionId])
+  }, [descriptor.extensionId, descriptor.pageId, openImportant])
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -88,9 +101,9 @@ export function ExtensionPageHost({
 
   return (
     <div className="extension-page-host">
-      <header className="extension-page-host-header">
+      {!embedded && <header className="extension-page-host-header">
         <Button size="sm" variant="ghost" onClick={onBack}>
-          ← 返回扩展中心
+          ← 返回重要消息
         </Button>
         <div className="extension-page-host-title">
           <strong>{descriptor.title}</strong>
@@ -99,7 +112,7 @@ export function ExtensionPageHost({
         <Button size="sm" variant="ghost" onClick={() => setReloadKey((value) => value + 1)}>
           重新加载
         </Button>
-      </header>
+      </header>}
       <div className="extension-page-host-body">
         {!loaded && (
           <div className="extension-page-host-loading">

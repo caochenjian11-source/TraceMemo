@@ -34,21 +34,6 @@ export const LOCAL_API_ENDPOINTS = {
     path: '/api/v1/automations/executions',
     queryKeys: ['ruleId', 'status', 'since', 'until', 'limit']
   },
-  'group-exit-monitor': {
-    method: 'GET',
-    path: '/api/v1/monitors/group-exits',
-    queryKeys: []
-  },
-  'group-exit-monitor-update': {
-    method: 'PATCH',
-    path: '/api/v1/monitors/group-exits',
-    queryKeys: []
-  },
-  'group-exit-events': {
-    method: 'GET',
-    path: '/api/v1/monitors/group-exits/events',
-    queryKeys: ['conversationId', 'since', 'until', 'limit']
-  },
   'group-member-stats': {
     method: 'GET',
     path: '/api/v1/groups/{conversationId}/member-stats',

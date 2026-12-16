@@ -1,7 +1,5 @@
 import {
-  LEAVE_NOTIFICATION_TARGET_OPTIONS,
   SCHEDULED_REPORT_TARGET_OPTIONS,
-  leaveNotificationTargetLabel,
   scheduledReportTargetLabel
 } from '../../shared/automation'
 import { WECHAT_FILE_HELPER_USERNAME, isFileHelperUsername } from '../../shared/wechat-identities'
@@ -9,15 +7,12 @@ import { WECHAT_FILE_HELPER_USERNAME, isFileHelperUsername } from '../../shared/
 /**
  * **中性的微信发送目标解析**。
  *
- * 退群通知与定时日报的目标语义完全一致（来源会话 / 自己 / 文件传输助手 / 指定好友），
- * 差的只是"来源会话"从哪来：
- * - 退群通知 → 事件所在群（`event.conversationId`）；
+ * 定时日报支持四类目标（来源会话 / 自己 / 文件传输助手 / 指定好友），
  * - 定时日报 → 该规则配置的日报来源群（`config.report.sourceConversationId`）。
  *
  * ⇒ 所以**只允许有一份实现**（只保留一套 resolve）。
- * 两个业务各自只有一层薄适配（把参数摊平后交给这里），不重复任何判定逻辑。
  *
- * 五条规则（两边共用）：
+ * 五条规则：
  * 1. 目标解析失败 → **报错**，绝不 fallback 到别的目标（尤其不许偷偷发文件助手 / 来源群）；
  * 2. 只允许出现在选项表里的目标类型；
  * 3. 显示名不带 wxid / roomId：日志与界面只出现用户能看懂的称呼；
@@ -89,10 +84,7 @@ export function filterSendableFriendContacts<T extends AutomationTargetContact>(
 }
 
 /** 目标类型是否在（该业务的）选项表里。 */
-function isKnownTargetType(
-  type: string,
-  options: ReadonlyArray<{ type: string }>
-): boolean {
+function isKnownTargetType(type: string, options: ReadonlyArray<{ type: string }>): boolean {
   return options.some((option) => option.type === type)
 }
 
@@ -121,10 +113,7 @@ export function resolveGroupConversationId(
 }
 
 /** 群标识 → 可读群名（解析不到时返回空串，由调用方决定兜底文案）。 */
-export function resolveGroupDisplayName(
-  raw: string,
-  contacts: AutomationTargetContact[]
-): string {
+export function resolveGroupDisplayName(raw: string, contacts: AutomationTargetContact[]): string {
   const value = String(raw || '').trim()
   if (!value) return ''
   const matched = contacts.find(
@@ -139,7 +128,7 @@ export function resolveGroupDisplayName(
 export interface ResolveAutomationTargetInput {
   targetType: AutomationTargetType
   /**
-   * `source_chat` 时使用：来源会话（退群事件所在群 / 日报来源群）。
+   * `source_chat` 时使用：来源会话（日报来源群）。
    * 允许是 roomId / 会话 md5 / 群名 —— 一律经 `resolveGroupConversationId` 收敛。
    */
   sourceConversationId?: string
@@ -257,10 +246,7 @@ export function resolveAutomationTarget(
   }
 }
 
-/** 退群通知的已知目标类型表（与文案同源）。 */
-export const LEAVE_NOTIFICATION_TARGET_TYPES = LEAVE_NOTIFICATION_TARGET_OPTIONS
-
 /** 定时日报的已知目标类型表（与文案同源）。 */
 export const SCHEDULED_REPORT_TARGET_TYPES = SCHEDULED_REPORT_TARGET_OPTIONS
 
-export { leaveNotificationTargetLabel, scheduledReportTargetLabel }
+export { scheduledReportTargetLabel }

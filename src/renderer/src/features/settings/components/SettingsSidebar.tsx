@@ -10,6 +10,8 @@ export function SettingsSidebar({
   selfInfo,
   dbReady,
   dbConnecting = false,
+  onApi,
+  onOpenGuide,
   onOpenSettings
 }: {
   selectedId: SettingsCategoryId
@@ -17,6 +19,8 @@ export function SettingsSidebar({
   selfInfo: SettingsSelfInfo | null
   dbReady: boolean
   dbConnecting?: boolean
+  onApi?:()=>void
+  onOpenGuide?: () => void
   onOpenSettings: () => void
 }): React.ReactElement {
   const [keyword, setKeyword] = useState('')
@@ -62,6 +66,8 @@ export function SettingsSidebar({
           </section>
         ))}
       </div>
+      {onApi && <Button variant="ghost" size="sm" onClick={onApi}>本地 HTTP API</Button>}
+      {onOpenGuide && <Button size="sm" variant="ghost" onClick={onOpenGuide}>新手引导</Button>}
       <div className="settings-sidebar-account">
         <AccountSummary
           selfInfo={selfInfo}

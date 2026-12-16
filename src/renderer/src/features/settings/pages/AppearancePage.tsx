@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react'
 import { RadioGroup, RadioGroupItem, Switch } from '../../../components/ui'
+import { PRIMARY_NAV_ITEMS } from '../../../components/layout/navigation'
+import type { AppPage } from '../../../components/layout/navigation'
+import {
+  ALWAYS_VISIBLE_PAGES,
+  getHiddenNavPages,
+  setHiddenNavPages,
+  subscribeNavHiddenChange
+} from '../../../utils/navPreferences'
 
 export type AppearanceTheme = 'system' | 'light' | 'dark'
 /** 关闭主窗口时的行为。与主进程 settings-store 的 `CloseAction` 保持一致。 */
@@ -16,6 +24,13 @@ export function AppearancePage({
   const [compactMode, setCompactMode] = useState(false)
   const [showStartupProgress, setShowStartupProgress] = useState(true)
   const [closeAction, setCloseAction] = useState<CloseAction>('ask')
+  const [hiddenNavPages, setHiddenNavPagesState] = useState<AppPage[]>(getHiddenNavPages)
+
+  useEffect(() => {
+    const update = (): void => setHiddenNavPagesState(getHiddenNavPages())
+    update()
+    return subscribeNavHiddenChange(update)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -123,6 +138,34 @@ export function AppearancePage({
                 aria-label="显示启动进度"
               />
             </label>
+          </section>
+
+          <h2 className="settings-section-heading">导航栏显示</h2>
+          <section className="settings-card settings-toggle-list">
+            <p className="settings-option-hint">
+              关掉暂时用不到的页面入口，让左侧导航更清爽。「聊天记录」和「系统设置」始终保留，随时可以回来重新打开。
+            </p>
+            {PRIMARY_NAV_ITEMS.filter((item) => !ALWAYS_VISIBLE_PAGES.includes(item.id)).map(
+              (item) => (
+                <label className="settings-toggle-row" key={item.id}>
+                  <span>
+                    <b>{item.label}</b>
+                  </span>
+                  <Switch
+                    checked={!hiddenNavPages.includes(item.id as AppPage)}
+                    onCheckedChange={(checked) => {
+                      const next = checked
+                        ? hiddenNavPages.filter((id) => id !== item.id)
+                        : [...hiddenNavPages, item.id as AppPage]
+                      setHiddenNavPages(next)
+                      setHiddenNavPagesState(getHiddenNavPages())
+                      onNotice(checked ? `已显示「${item.label}」` : `已隐藏「${item.label}」`)
+                    }}
+                    aria-label={`显示 ${item.label}`}
+                  />
+                </label>
+              )
+            )}
           </section>
 
           <h2 className="settings-section-heading">关闭窗口时</h2>

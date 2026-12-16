@@ -41,7 +41,7 @@ function formatBytes(bytes: number): string {
 }
 
 /**
- * 官方模板画廊。
+ * 可安装扩展画廊。
  *
  * 只负责展示与触发安装；是否可安装、装完是什么状态全部来自主进程，
  * 这里不做第二套判断，避免界面和实际能力说两套话。
@@ -65,7 +65,7 @@ export function ExtensionTemplateGallery({
     return (
       <div className="extension-template-empty">
         <Spinner />
-        <p>正在读取官方模板…</p>
+        <p>正在读取可安装扩展…</p>
       </div>
     )
   }
@@ -73,8 +73,8 @@ export function ExtensionTemplateGallery({
   if (templates.length === 0) {
     return (
       <div className="extension-template-empty">
-        <h3>官方模板</h3>
-        <p>当前安装包没有携带模板资源。如果你是从源码运行，请先执行模板构建脚本。</p>
+        <h3>可安装扩展</h3>
+        <p>此扩展暂不可用，请从左侧选择其他扩展。</p>
       </div>
     )
   }
@@ -83,7 +83,7 @@ export function ExtensionTemplateGallery({
     <div className="extension-template-gallery">
       <header className="extension-template-header">
         <div>
-          <h3>官方模板</h3>
+          <h3>{templates.length === 1 ? '扩展详情' : '可安装扩展'}</h3>
           <p>安装后仍需你确认权限并手动启用，不会自动运行。</p>
         </div>
       </header>
@@ -193,7 +193,7 @@ export function ExtensionTemplateGallery({
                   <section>
                     <h4>依赖</h4>
                     {item.dependencies.checks.length === 0 ? (
-                      <p className="extension-muted">该模板不需要额外依赖。</p>
+                      <p className="extension-muted">该扩展不需要额外依赖。</p>
                     ) : (
                       <ul className="extension-template-deps">
                         {item.dependencies.checks.map((check) => (
@@ -218,7 +218,7 @@ export function ExtensionTemplateGallery({
               )}
               {blocked && item.state === 'damaged' && (
                 <p className="extension-muted">
-                  模板资源与你安装的版本不匹配，建议重新安装 TraceMemo。
+                  扩展资源与你安装的版本不匹配，建议重新安装 TraceMemo。
                 </p>
               )}
             </li>

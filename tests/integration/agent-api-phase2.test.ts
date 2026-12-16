@@ -16,52 +16,6 @@ const fixture = vi.hoisted(() => ({
       type: 'user' as const,
       wxid: 'wxid_friend'
     }
-  ],
-  state: {
-    enabled: true,
-    running: true,
-    nativeMonitorActive: true,
-    monitoredRoomIds: ['room@chatroom'],
-    monitoredGroupCount: 1,
-    monitorSelectionConfigured: true,
-    totalEventCount: 2,
-    lastCheckedAt: 1_728_000_000_000,
-    lastReadAt: 1_727_000_000_000,
-    unreadCount: 1
-  },
-  events: [
-    {
-      id: 'event-2',
-      contactId: 'room-md5',
-      roomId: 'room@chatroom',
-      groupName: '产品群',
-      memberWxid: 'wxid_b',
-      memberName: '乙',
-      wechatName: '乙',
-      groupRemark: '群乙',
-      contactRemark: '',
-      previousCount: 3,
-      currentCount: 2,
-      delta: -1,
-      message: '乙退出了产品群',
-      detectedAt: 1_728_000_000_000
-    },
-    {
-      id: 'event-1',
-      contactId: 'room-md5',
-      roomId: 'room@chatroom',
-      groupName: '产品群',
-      memberWxid: 'wxid_a',
-      memberName: '甲',
-      wechatName: '甲',
-      groupRemark: '',
-      contactRemark: '',
-      previousCount: 4,
-      currentCount: 3,
-      delta: -1,
-      message: '甲退出了产品群',
-      detectedAt: 1_727_000_000_000
-    }
   ]
 }))
 
@@ -99,12 +53,13 @@ const TOKEN = 'T'.repeat(43)
 const handles: HttpServerHandle[] = []
 
 function createApi(): LocalAgentApiService {
-  const monitorState = fixture.state
   return new LocalAgentApiService({
     automationRuleStore: {
       listRules: () => [],
       getRule: () => undefined,
-      createRule: () => { throw new Error('not used') },
+      createRule: () => {
+        throw new Error('not used')
+      },
       updateRule: () => undefined,
       deleteRule: () => false,
       setRuleEnabled: () => undefined
@@ -113,30 +68,14 @@ function createApi(): LocalAgentApiService {
     listContacts: async () => fixture.contacts,
     isDatabaseReady: () => true,
     getVersion: () => 'test-version',
-    getPersonalWechatCapability: async () => ({
-      supported: true,
-      ready: false,
-      status: 'needs_binding',
-      capabilities: { text: false, image: false, voice: false }
-    } as never),
+    getPersonalWechatCapability: async () =>
+      ({
+        supported: true,
+        ready: false,
+        status: 'needs_binding',
+        capabilities: { text: false, image: false, voice: false }
+      }) as never,
     getAgentHubStatus: () => ({ connector: 'offline' }),
-    getGroupExitMonitorState: () => ({ ...monitorState }),
-    configureGroupExitMonitor: async (configuration) => {
-      if (configuration.monitoredRoomIds !== undefined) {
-        monitorState.monitoredRoomIds = [...configuration.monitoredRoomIds]
-        monitorState.monitoredGroupCount = monitorState.monitoredRoomIds.length
-      }
-      if (configuration.enabled !== undefined) monitorState.enabled = configuration.enabled
-      monitorState.running = monitorState.enabled
-      return { ...monitorState }
-    },
-    listGroupExitMonitorEvents: ({ roomId, sinceMs, untilMs, limit }) =>
-      fixture.events
-        .filter((event) => !roomId || event.roomId === roomId)
-        .filter((event) => sinceMs === undefined || event.detectedAt >= sinceMs)
-        .filter((event) => untilMs === undefined || event.detectedAt <= untilMs)
-        .sort((left, right) => left.detectedAt - right.detectedAt)
-        .slice(-limit!),
     getGroupMemberStats: async (query): Promise<GroupMemberStatsResult> => ({
       conversationId: query.userMd5,
       startTime: query.startTime,
@@ -146,13 +85,15 @@ function createApi(): LocalAgentApiService {
       memberCount: 2,
       activeMemberCount: 1,
       silentMemberCount: 1,
-      activeMembers: [{
-        senderId: 'wxid_a',
-        displayName: '甲',
-        groupNickname: '群甲',
-        messageCount: 3,
-        lastMessageTime: 1_728_000_000_000
-      }],
+      activeMembers: [
+        {
+          senderId: 'wxid_a',
+          displayName: '甲',
+          groupNickname: '群甲',
+          messageCount: 3,
+          lastMessageTime: 1_728_000_000_000
+        }
+      ],
       silentMembers: [{ senderId: 'wxid_b', displayName: '乙', groupNickname: '' }],
       unattributedMessages: 4,
       excludedSystemMessages: 5,
@@ -196,62 +137,21 @@ describe('Agent API Phase 2', () => {
     await Promise.all(handles.splice(0).map((handle) => handle.close()))
   })
 
-  it('advertises only the Phase 2 monitor and stats operations', async () => {
+  it('advertises stats without the retired monitor', async () => {
     const handle = await startServer()
     const response = await request(handle, '/api/v1/capabilities')
     const body = await response.json()
 
     expect(response.status).toBe(200)
-    expect(body.groupExitMonitor.operations).toEqual([
-      'read_state',
-      'configure_scope',
-      'enable',
-      'disable',
-      'list_events'
-    ])
+    expect(body).not.toHaveProperty('groupExitMonitor')
     expect(body.groupStats.operations).toEqual(['member_stats'])
   })
 
-  it('validates the complete monitor patch before changing scope', async () => {
+  it('does not expose the retired monitor routes', async () => {
     const handle = await startServer()
-    const invalid = await request(handle, '/api/v1/monitors/group-exits', 'PATCH', {
-      enabled: false,
-      monitoredConversationIds: ['room@chatroom', 'missing@chatroom']
-    })
-
-    expect(invalid.status).toBe(422)
-    expect(fixture.state.enabled).toBe(true)
-    expect(fixture.state.monitoredRoomIds).toEqual(['room@chatroom'])
-
-    const updated = await request(handle, '/api/v1/monitors/group-exits', 'PATCH', {
-      enabled: false,
-      monitoredConversationIds: []
-    })
-    expect(updated.status).toBe(200)
-    expect(await updated.json()).toMatchObject({
-      enabled: false,
-      monitoredConversationIds: [],
-      eventCount: 2
-    })
-  })
-
-  it('returns stable event DTOs with time filters and ascending order', async () => {
-    const handle = await startServer()
-    const response = await request(
-      handle,
-      '/api/v1/monitors/group-exits/events?conversationId=room%40chatroom&since=2024-10-01T00%3A00%3A00%2B07%3A00&limit=1'
-    )
-    const body = await response.json()
-
-    expect(response.status).toBe(200)
-    expect(body).toMatchObject({ count: 1 })
-    expect(body.events[0]).toMatchObject({
-      eventId: 'event-2',
-      conversationId: 'room@chatroom',
-      memberId: 'wxid_b',
-      detectedAt: new Date(1_728_000_000_000).toISOString()
-    })
-    expect(body.events[0].read).toBeUndefined()
+    for (const path of ['/api/v1/monitors/group-exits', '/api/v1/monitors/group-exits/events']) {
+      expect((await request(handle, path)).status).toBe(404)
+    }
   })
 
   it('adapts stable group IDs and preserves stats freshness diagnostics', async () => {

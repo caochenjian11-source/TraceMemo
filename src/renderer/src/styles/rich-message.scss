@@ -2,6 +2,8 @@
 .voice-player {
   display: grid;
   min-width: 190px;
+  max-width: min(460px, 58vw);
+  overflow-wrap: anywhere;
   gap: 7px;
 }
 
@@ -51,6 +53,12 @@
   line-height: 20px;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.voice-transcript {
+  user-select: text;
+  cursor: text;
+  text-align: left;
 }
 
 .voice-transcript-status {

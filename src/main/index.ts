@@ -1,4 +1,11 @@
+import { digestKinds,digestLabels,type DigestRequest } from '../shared/complaint-digest'
 import path from 'node:path'
+import { applyRole,readRoles,saveRoles } from './ai-roles'
+import { GROUP_REPORT_SYSTEM_PROMPT } from '../renderer/src/utils/group-report'
+import { ServiceDesk } from './service-desk'
+import { ComplaintDigest } from './complaint-digest'
+import { PushCenter } from './push-center'
+import { WecomBot } from './wecom-bot'
 import { isWcdbDebugEnabled } from './wcdb-debug'
 import {
   isLegacyMigrationHelper,
@@ -11,6 +18,8 @@ import {
   shell,
   BrowserWindow,
   ipcMain,
+  Notification,
+  safeStorage,
   nativeImage,
   clipboard,
   Menu,
@@ -19,14 +28,14 @@ import {
   protocol,
   screen
 } from 'electron'
-import { dirname, extname, join } from 'path'
-import { existsSync, promises as fsPromises } from 'fs'
-import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { dirname,extname,join } from 'path'
+import { existsSync,promises as fsPromises } from 'fs'
+import { electronApp,optimizer,is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import trayTemplateIcon from '../../resources/trayTemplate.png?asset'
 import trayTemplateRetinaIcon from '../../resources/trayTemplate@2x.png?asset'
 import { createTrayImage } from './tray-icon'
-import { bootstrapWcdbNativeAsync, Wcdb4Client } from './wcdb4-client'
+import { bootstrapWcdbNativeAsync,Wcdb4Client } from './wcdb4-client'
 import { VoiceService } from './voice-service'
 import { StickerService } from './sticker-service'
 import { parseMessageContent } from './message-parser'
@@ -37,7 +46,7 @@ import {
   resolveFfmpegExecutable,
   type DecodedImage
 } from './image-decrypt-service'
-import { exportGroupReportSnapshot, extractGroupReportRenderSnapshot } from './group-report-service'
+import { exportGroupReportSnapshot,extractGroupReportRenderSnapshot } from './group-report-service'
 import {
   deleteGeneratedReport,
   listGeneratedReports,
@@ -55,7 +64,6 @@ import type {
 } from '../shared/report-history'
 import type {
   AIChatRequestOptions,
-  AiSearchExternalAuthorizationRequest,
   AIProviderConfig,
   AIVisionTestRequest,
   LegacyAIConfig
@@ -73,7 +81,7 @@ import type {
   ImageCandidateQuery,
   ImageInsight
 } from '../shared/image-insight'
-import type { SystemOcrCapability, SystemOcrRequest, SystemOcrResult } from '../shared/system-ocr'
+import type { SystemOcrCapability,SystemOcrRequest,SystemOcrResult } from '../shared/system-ocr'
 import { KeyServiceMac } from './key-service-mac'
 import { getMacArchSnapshot } from './macos-arch'
 import { shouldProbeIntelEnvironment } from '../shared/macos-arch'
@@ -82,20 +90,19 @@ import { KeyService as KeyServiceWin } from './key-service-win'
 import * as chat from './services/chat-service'
 import {
   apiServer,
-  setAgentTaskInspector,
   setLocalGroupStatsService,
   setLocalQueryApiService,
   setLocalVoiceTranscriptSnapshotProvider,
   setMessageEventBroker
 } from './http-server'
 import { skillResourceService } from './services/skill-resource-service'
-import { buildLocalApiCurlCommand, testLocalApiRequest } from './services/local-api-test-service'
+import { buildLocalApiCurlCommand,testLocalApiRequest } from './services/local-api-test-service'
 import { isWechatRunning } from './services/wechat-process-status'
 import {
   inspectImageDecryptionStatus,
   testImageDecryption
 } from './services/image-decryption-status-service'
-import type { SaveImageKeyRequest, TestImageDecryptionRequest } from '../shared/image-decryption'
+import type { SaveImageKeyRequest,TestImageDecryptionRequest } from '../shared/image-decryption'
 import { imageFileQuality } from '../shared/image-quality'
 import {
   IMAGE_DEBUG_KIND,
@@ -124,7 +131,6 @@ import {
   saveSettingsStrict,
   updateSettings,
   getSettingsPath,
-  normalizeSkippedUpdateVersion,
   AppSettings,
   validateDbRoot
 } from './services/settings-store'
@@ -148,17 +154,9 @@ import {
   saveCachedMessages
 } from './services/bootstrap-cache'
 import { installSafeConsole } from './safe-log'
-import { agentHubService } from './services/agent-hub-service'
-import { WechatConnectorService } from './services/wechat-ilink'
-import { wechatSendGateway } from './services/wechat-send-gateway'
-import { groupExitMonitorService } from './services/group-exit-monitor-service'
-import {
-  filterSendableFriendContacts,
-  leaveNotificationContactDisplayName
-} from './services/leave-notification-target'
 import { MessageListenerService } from './services/message-listener-service'
 import { EXTENSION_IPC } from '../shared/extensions/ipc'
-import { installExtensionProtocolHandler, registerExtensionScheme } from './extensions/extension-protocol'
+import { installExtensionProtocolHandler,registerExtensionScheme } from './extensions/extension-protocol'
 import { registerExtensionIpc } from './extensions/extension-ipc'
 import { getExtensionPaths } from './extensions/extension-paths'
 import {
@@ -168,223 +166,71 @@ import {
   initExtensionSystem
 } from './extensions/extension-service'
 import { automationRuleStore } from './services/automation-rule-store'
-import { automationExecutionLogService } from './services/automation-execution-log-service'
-import { initAutomationService, getAutomationService } from './services/automation-service'
+import { initAutomationService } from './services/automation-service'
 import {
-  applyMsgInsertSwitch,
-  emptyMsgInsertStatus,
-  eventModeStatus,
-  readMsgInsertSwitches,
-  reconcileMsgInsertRules,
-  resolveHelperPath,
-  resolveTargetRooms,
-  type MsgInsertScopeInput,
-  type MsgInsertSwitchName,
-  type MsgInsertSwitchesSnapshot
+  reconcileMsgInsertRules,resolveTargetRooms,
+  type MsgInsertScopeInput
 } from './services/msg-insert-switch-service'
-import type { MsgInsertErrorCode, MsgInsertSwitchStatus } from '../shared/msg-insert-switch'
 import {
   msgInsertCapabilityService,
   type MessageInsertCapability
 } from './services/msg-insert-capability-service'
 import { resolveExternalComponent } from './services/external-component-locator'
-import {
-  cleanupMacWechatResidualProcesses,
-  inspectMacWechatResidualProcesses
-} from './services/mac-wechat-residual-cleanup'
-import {
-  isDefinitelyBlocked,
-  isEntitlementBlocked,
-  resolveExitNoticeGate,
-  resolveSwitchPresentation
-} from './services/exit-notice-gate'
 import { GroupStatsService } from './services/group-stats-service'
-import {
-  configureWechatLocalExitNotice,
-  wechatLocalExitNoticeService
-} from './services/wechat-local-exit-notice-service'
 import { MessageEventBroker } from './services/message-event-broker'
-import { isReadOnlyMode, logReadOnlySkip } from './services/read-only-mode'
-import { AgentTaskDispatcher } from './services/agent-task-dispatcher'
-import { AgentTaskStore } from './services/agent-task-store'
+import { isReadOnlyMode,logReadOnlySkip } from './services/read-only-mode'
+import { wechatActionLogService } from './services/wechat-action-log-service'
+import { macWechatRuntimeManager } from './services/mac-wechat-runtime-manager'
+import { getPersonalWechatSendCapability } from './services/personal-wechat-capability-service'
+import { autoDownloadOriginalImageService } from './services/auto-download-original-image-service'
+import { appLogger } from './app-logger'
+import { wcdbDebugLog } from './wcdb-debug'
+import type { AppLogEntry } from '../shared/app-log'
+import { clearCache,getCacheSummary,openKnowledgeDirectory } from './services/cache-service'
+import { imageTextIndexService } from './services/image-text-index-service'
 import {
-  loadWorkBuddyAgentSettings,
-  loadWorkBuddyCredentials
-} from './services/agent-task-config'
-import { WorkBuddyAgentTaskProvider } from './services/workbuddy-agent-provider'
+  IMAGE_TEXT_SEGMENT_MESSAGE_LIMIT,
+  type ImageTextIndexStartOptions
+} from '../shared/image-text-index'
+import type { CacheClearScope } from './services/cache-service'
+import { IndexStorageService } from './index-storage/index-storage-service'
+import { IndexLease } from './index-storage/index-lease'
+import { createMigrationProgressWindow } from './index-storage/migration-progress-window'
+import type {
+  IndexStorageFailure,
+  IndexStorageMigrationProgress,
+  IndexStorageSelectDirectoryResult
+} from '../shared/index-storage'
+import { configureRecallArchive,RecallArchiveMonitor } from './services/recall-archive-service'
+import { VideoAssetService } from './video-asset-service'
+import { cancelExport,revealExport,runExport } from './export-service'
+import type { ExportRequest } from '../shared/export'
+import { discoverAccounts } from './services/account-discovery'
+import { voiceMessageReferenceOf } from './voice-pipeline/voice-message-identity'
+import { VoiceRecognitionUseCase } from './voice-pipeline/voice-recognition-use-case'
+import { VoiceBatchService } from './voice-pipeline/voice-batch-service'
+import { VoiceTranscriptionGateway } from './voice-pipeline/voice-transcription-gateway'
+import type { VoiceBatchRequest,VoiceMessageReference } from '../shared/voice-recognition'
+import type {
+  KnowledgeIndexScope,
+  KnowledgeSearchIpcRequest,
+  KnowledgeSearchIpcResult
+} from '../shared/knowledge'
+import {
+  DEFAULT_KNOWLEDGE_INDEX_SCOPE,
+  normalizeKnowledgeIndexScope
+} from '../shared/knowledge'
 
-/** 「微信内退群监控消息」覆盖的群聊数（开关卡片的范围说明用，不是覆盖率）。 */
-function exitNoticeGroupCount(): number {
-  return groupExitMonitorService.getNoticeGroupCount()
-}
-
-/**
- * 把「微信内退群监控消息」的开关状态同步给退群监控。
- *
- * 注入的只是**开关**：群清单由 monitor 自己在刷新群名时一并更新，
- * 这里不维护第二份。检测范围会成为「勾选的群 ∪ 全部群聊」，两个消费者都能拿到事件。
- */
-function syncExitNoticeScope(): void {
-  try {
-    groupExitMonitorService.setNoticeEnabled(wechatLocalExitNoticeService.isEnabled())
-  } catch (error) {
-    console.warn('[MsgInsert] 同步退群内提示范围失败:', error)
-  }
-}
-
-/**
- * 微信消息插入开关的作用面输入。
- *
- * 防撤回用「全部可定位会话」；退群监控的勾选只服务自动化通知，不再是内提示的范围。
- * 数据库没连上时返回 null，调用方据此禁用写入而不是假装能改。
- */
 function resolveMsgInsertScopeInput(): MsgInsertScopeInput | null {
   const client = chat.getChatDb()?.getWcdb4Client()
   if (!client) return null
-  return {
-    client,
-    monitoredRoomIds: groupExitMonitorService.getState().monitoredRoomIds || []
-  }
+  return { client }
 }
 
-/**
- * 组装「微信消息插入开关」的快照。**纯读**：不写微信库、不触发 DDL。
- *
- * 抽出来是为了让 GET 与「运行期刷新」共用同一份展示口径（含退群提示这个本地事件开关），
- * 避免两处各拼一遍导致漂移。
- */
-function buildMsgInsertSwitchesSnapshot(): MsgInsertSwitchesSnapshot {
-  const scope = resolveMsgInsertScopeInput()
-  if (scope) {
-    const snapshot = readMsgInsertSwitches(scope)
-    /* 退群提示的开关状态来自本地设置（事件驱动，不装规则），
-     * 不是微信库里的 _tm_config。 */
-    snapshot.switches.group_exit_notice = eventModeStatus(
-      'group_exit_notice',
-      wechatLocalExitNoticeService.isEnabled(),
-      exitNoticeGroupCount()
-    )
-    return snapshot
-  }
-  return {
-    success: false,
-    switches: {
-      recall_notice: emptyMsgInsertStatus('recall_notice'),
-      group_exit_notice: eventModeStatus(
-        'group_exit_notice',
-        wechatLocalExitNoticeService.isEnabled()
-      )
-    },
-    helperAvailable: resolveHelperPath() !== null,
-    detail: '微信数据库尚未连接'
-  }
-}
-
-/** 能力判定需要知道「微信库连没连」，但不需要知道发送是否就绪。 */
 function capabilityDatabaseReady(): boolean {
   return Boolean(chat.getChatDb()?.getWcdb4Client())
 }
 
-/**
- * 退群提示与防撤回同为发送能力：授权/组件不成立时 desired 与 effective 一起压
- * （UI 读 desired），探测失败不落盘，否则正常用户会被误关。
- */
-/** 明确不可用时把本地开关落盘关掉；只写设置文件，不动监控范围。 */
-function enforceExitNoticeGate(capability: MessageInsertCapability): void {
-  if (!isDefinitelyBlocked(capability)) return
-  if (!wechatLocalExitNoticeService.isEnabled()) return
-  const decision = resolveExitNoticeGate(capability, true)
-  if (!decision.persistDisable) return
-  const disabled = wechatLocalExitNoticeService.setEnabled(false)
-  syncExitNoticeScope()
-  appLogger.write({
-    level: 'warn',
-    scope: 'capability-gate',
-    message: '退群内提示已因发送能力不可用自动关闭',
-    details: {
-      reasonCode: capability.reasonCode,
-      entitlementState: capability.entitlementState,
-      nativeComponentState: capability.nativeComponentState,
-      persisted: !disabled.error
-    }
-  })
-}
-
-/** 把授权/组件判定挂到快照上；GET 仍是纯读，不写库不触发 DDL。 */
-async function attachCapability(
-  snapshot: MsgInsertSwitchesSnapshot
-): Promise<MsgInsertSwitchesSnapshot> {
-  const capability = await msgInsertCapabilityService.getCapability({
-    databaseReady: capabilityDatabaseReady()
-  })
-  enforceExitNoticeGate(capability)
-
-  /* 两个开关的呈现共用同一判定：授权不成立显示关闭，库没连只压 effective。 */
-  const switches = { ...snapshot.switches }
-  const applyPresentation = (
-    kind: 'recall_notice' | 'group_exit_notice',
-    status: MsgInsertSwitchStatus | undefined
-  ): MsgInsertSwitchStatus | undefined => {
-    if (!status) return status
-    const current =
-      kind === 'group_exit_notice'
-        ? wechatLocalExitNoticeService.isEnabled()
-        : status.desiredEnabled === true
-    const presentation = resolveSwitchPresentation(kind, current, capability)
-    if (presentation.effectiveEnabled) {
-      return {
-        ...status,
-        desiredEnabled: true,
-        effectiveEnabled: true,
-        operationOk: true
-      }
-    }
-    /*
-     * 不要无脑覆盖 errorCode：授权没问题、只是暂时不生效时（库没连、分片没读到），
-     * 用 CAPABILITY_READY 盖上去会把真实原因擦掉，用户看到的是「授权与组件均已就绪」
-     * 配一个点不动的开关。
-     */
-    const blocked = isEntitlementBlocked(capability)
-    return {
-      ...status,
-      desiredEnabled: presentation.desiredEnabled,
-      effectiveEnabled: false,
-      operationOk: false,
-      errorCode: blocked
-        ? (capability.reasonCode as MsgInsertErrorCode)
-        : (status.errorCode ?? (capability.reasonCode as MsgInsertErrorCode)),
-      message: blocked ? capability.message : (status.message ?? capability.message)
-    }
-  }
-  switches.recall_notice = applyPresentation('recall_notice', switches.recall_notice)!
-  switches.group_exit_notice = applyPresentation('group_exit_notice', switches.group_exit_notice)!
-  return {
-    ...snapshot,
-    switches,
-    capability: capability,
-    /* 旧字段保留一个与真实判定一致的值，避免老调用方继续读到一个恒 true */
-    sendCapabilityAvailable: capability.canEnable
-  }
-}
-
-/** 能力原因 → 开关错误码。三种「不可用」必须能区分开。 */
-function reasonToErrorCode(capability: MessageInsertCapability): MsgInsertErrorCode {
-  switch (capability.reasonCode) {
-    case 'LICENSE_REQUIRED':
-      return 'LICENSE_REQUIRED'
-    case 'LICENSE_PENDING':
-      return 'LICENSE_PENDING'
-    case 'LICENSE_EXPIRED':
-      return 'LICENSE_EXPIRED'
-    case 'COMPONENT_MISSING':
-    case 'COMPONENT_INVALID':
-      return 'COMPONENT_MISSING'
-    case 'DATABASE_UNAVAILABLE':
-      return 'DATABASE_UNAVAILABLE'
-    default:
-      return 'CAPABILITY_UNAVAILABLE'
-  }
-}
 
 /** 开启前的统一裁决：拿最新状态，不信页面缓存。 */
 async function requireCapability(): Promise<{
@@ -397,12 +243,6 @@ async function requireCapability(): Promise<{
   return { ok: capability.canEnable, capability }
 }
 
-/**
- * 轻量 reconciliation —— 把退群监控选中的群缺失的规则补齐，不动开关值。
- *
- * 触发点：连库完成后 / 退群监控群列表变化后 / 用户打开开关时（那条在 service 里）。
- * 不轮询。微信新建 message_4.db 并把目标群的新表放进去时，下一次触发就会补上。
- */
 let lastMsgInsertReconciledShards = ''
 
 /**
@@ -590,29 +430,6 @@ async function cleanupLegacyRecallResidueOnStart(): Promise<void> {
     })
   }
 }
-import { wechatActionLogService } from './services/wechat-action-log-service'
-import { toPersonalWechatSendResult, wechatActionGateway } from './services/wechat-action-gateway'
-import { personalWechatSendService } from './services/personal-wechat-send-service'
-import { macWechatRuntimeManager } from './services/mac-wechat-runtime-manager'
-import { getPersonalWechatSendCapability } from './services/personal-wechat-capability-service'
-import { autoDownloadOriginalImageService } from './services/auto-download-original-image-service'
-import { scheduledReportService } from './services/scheduled-report-service'
-import { personalWechatVoiceEnvironmentService } from './services/personal-wechat-voice-environment-service'
-import type {
-  PersonalWechatGeneratedTtsVoiceRequest,
-  PersonalWechatSendRequest,
-  PersonalWechatSendResult,
-  PersonalWechatSenderStatus
-} from '../shared/personal-wechat'
-import { isTruthyDebugFlag } from '../shared/debug-flags'
-import { TextToSpeechSettingsService } from './services/text-to-speech-settings-service'
-import type {
-  ListTextToSpeechVoicesRequest,
-  SaveTextToSpeechSettingsRequest,
-  SynthesizeTextToSpeechRequest
-} from '../shared/text-to-speech'
-import { appLogger } from './app-logger'
-import { wcdbDebugLog } from './wcdb-debug'
 
 let getMessagesRequestSequence = 0
 
@@ -620,47 +437,6 @@ function nextGetMessagesRequestId(): string {
   getMessagesRequestSequence += 1
   return `GETMSG-${String(getMessagesRequestSequence).padStart(3, '0')}`
 }
-import type { AppLogEntry } from '../shared/app-log'
-import { appUpdateService } from './services/app-update-service'
-import { clearCache, getCacheSummary, openKnowledgeDirectory } from './services/cache-service'
-import { imageTextIndexService } from './services/image-text-index-service'
-import {
-  IMAGE_TEXT_SEGMENT_MESSAGE_LIMIT,
-  type ImageTextIndexStartOptions
-} from '../shared/image-text-index'
-import type { CacheClearScope } from './services/cache-service'
-import { IndexStorageService } from './index-storage/index-storage-service'
-import { IndexLease } from './index-storage/index-lease'
-import { createMigrationProgressWindow } from './index-storage/migration-progress-window'
-import type {
-  IndexStorageFailure,
-  IndexStorageMigrationProgress,
-  IndexStorageSelectDirectoryResult
-} from '../shared/index-storage'
-import { configureRecallArchive, RecallArchiveMonitor } from './services/recall-archive-service'
-import { VideoAssetService } from './video-asset-service'
-import { cancelExport, revealExport, runExport } from './export-service'
-import type { ExportRequest } from '../shared/export'
-import { discoverAccounts } from './services/account-discovery'
-import { VoiceRecognitionUseCase } from './voice-pipeline/voice-recognition-use-case'
-import { VoiceBatchService } from './voice-pipeline/voice-batch-service'
-import { VoiceTranscriptionGateway } from './voice-pipeline/voice-transcription-gateway'
-import type { VoiceBatchRequest, VoiceMessageReference } from '../shared/voice-recognition'
-import type { AiSearchPipelineRequest } from '../shared/ai-search'
-import type {
-  AskWechatConfig,
-  AskWechatQueryRequest,
-  AskWechatQueryResult
-} from '../shared/query-agent'
-import type {
-  KnowledgeIndexScope,
-  KnowledgeSearchIpcRequest,
-  KnowledgeSearchIpcResult
-} from '../shared/knowledge'
-import {
-  DEFAULT_KNOWLEDGE_INDEX_SCOPE,
-  normalizeKnowledgeIndexScope
-} from '../shared/knowledge'
 // 消息身份的规范化在 main / renderer 之间必须一致，所以只从 shared 取一份实现。
 import { normalizeMessageIdentity } from '../shared/local-query-api'
 import {
@@ -677,10 +453,6 @@ import {
   widenRadiusSeconds
 } from './services/messages-around'
 import { LocalQueryApiService } from './services/local-query-api-service'
-import { AiSearchPipelineService } from './services/ai-search-pipeline-service'
-import { QueryAgentService } from './services/query-agent-service'
-import { AskWechatService } from './services/ask-wechat-service'
-import { createLocalQueryToolExecutor } from './services/local-query-tool-executor'
 import { runLegacySafeStorageHelper } from './legacy-safe-storage-helper'
 import { runFirstLaunchMigration } from './app-data-migration'
 import { WechatShareConfigStore } from './wechat-share-config-store'
@@ -689,10 +461,6 @@ import type {
   PublishWechatShareCardRequest,
   WechatShareServiceConfig
 } from '../shared/wechat-share-card'
-
-async function currentPersonalWechatSenderStatus(): Promise<PersonalWechatSenderStatus> {
-  return personalWechatSendService.getStatus()
-}
 
 // electron-vite can close the child's stdout/stderr after spawning Electron.
 // Plain console.error then throws EPIPE on a closed pipe and crashes the IPC
@@ -703,25 +471,31 @@ installSafeConsole()
  * 进程内微信 iLink 连接器：inbound 回调与 outbound 发送都在主进程内完成，
  * 不依赖子进程，也不开本地 HTTP 端口。
  */
-const wechatConnectorService = new WechatConnectorService()
 
 let voiceService: VoiceService | null = null
 let voiceRecognition: VoiceRecognitionUseCase | null = null
+
+function cachedChatVoice(message: chat.FormattedMessage): string | undefined {
+  if (message.recalled || message.type !== '语音') return undefined
+  const reference = voiceMessageReferenceOf(message)
+  if (!reference) return undefined
+  try {
+    return voiceRecognition?.getTranscriptSnapshot(reference).transcript?.trim() || undefined
+  } catch {
+    return undefined
+  }
+}
 let voiceBatchService: VoiceBatchService | null = null
 let knowledgeSearchService: KnowledgeSearchService | null = null
 let conversationMessageCountService: ConversationMessageCountService | null = null
 let groupStatsService: GroupStatsService | null = null
 let localQueryApiService: LocalQueryApiService | null = null
-let aiSearchPipelineService: AiSearchPipelineService | null = null
-let queryAgentService: QueryAgentService | null = null
-let askWechatService: AskWechatService | null = null
 let imageDecryptService: ImageDecryptService | null = null
 let stickerService: StickerService | null = null
 let videoAssetService: VideoAssetService | null = null
 const databaseKeyStore = new DatabaseKeyStore()
 const imageKeyConfigService = new ImageKeyConfigService()
 const aiProviderService = new AIProviderService()
-const textToSpeechSettingsService = new TextToSpeechSettingsService()
 const keyServiceMac = new KeyServiceMac()
 const keyServiceWin = new KeyServiceWin()
 const wechatShareConfigStore = new WechatShareConfigStore()
@@ -794,39 +568,6 @@ function ensureMessageEventBroker(): MessageEventBroker {
   return messageEventBroker
 }
 
-let agentTaskDispatcher: AgentTaskDispatcher | null = null
-
-/**
- * `/ai` 任务投递。
- *
- * 配置默认 `enabled: false`；没有白名单会话时**不处理任何消息**。
- * 凭证只从环境变量读取，缺凭证时任务会被记成 `auth_failed`，不会静默跳过。
- */
-function ensureAgentTaskDispatcher(): AgentTaskDispatcher {
-  if (agentTaskDispatcher) return agentTaskDispatcher
-  const settings = loadWorkBuddyAgentSettings()
-  const store = new AgentTaskStore({
-    filePath: path.join(app.getPath('userData'), 'agent-tasks.json')
-  })
-  const dispatcher = new AgentTaskDispatcher({
-    settings,
-    store,
-    provider: new WorkBuddyAgentTaskProvider({
-      baseUrl: settings.baseUrl,
-      timeoutMs: settings.timeoutMs,
-      credentials: loadWorkBuddyCredentials()
-    }),
-    resolveConversationId: resolveConversationMd5
-  })
-  setAgentTaskInspector({
-    list: (limit) => store.list(limit),
-    get: (id) => store.get(id)
-  })
-  if (settings.enabled) dispatcher.start()
-  agentTaskDispatcher = dispatcher
-  return dispatcher
-}
-
 /**
  * 把一条 MessageListener 接到所有消费者。
  *
@@ -848,45 +589,6 @@ function bindMessageConsumers(listener: MessageListenerService): void {
      * 放在 Automation 之前，保证后者异常不会让 SSE 订阅者漏事件。
      */
     ensureMessageEventBroker().publish(message)
-    try {
-      void agentTaskDispatcher?.handleMessage(message).catch((error) => {
-        console.warn(
-          `[AgentTask] handleMessage failed: ${
-            error instanceof Error ? error.message : String(error)
-          }`
-        )
-      })
-    } catch (error) {
-      console.warn(
-        `[AgentTask] 未初始化，已跳过本次消息: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      )
-    }
-    // Automation 自带 isSelf / cooldown / 同消息幂等三重闸，不会形成回复循环。
-    // 用 try 包住同步那一段：`getAutomationService()` 在未初始化时会抛，
-    // 而 `.catch()` 只能接住异步拒绝 —— 漏了这层就会把异常抛进 MessageListener 的投递循环。
-    try {
-      void getAutomationService()
-        .handleMessage(message)
-        .catch((error) => {
-          console.warn(
-            `[Automation] handleMessage failed: ${
-              error instanceof Error ? error.message : String(error)
-            }`
-          )
-        })
-    } catch (error) {
-      console.warn(
-        `[Automation] 未初始化，已跳过本次消息: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      )
-    }
-    /*
-     * 扩展事件分发：与 Automation 并行、互不影响。
-     * 扩展侧的异常不能污染 MessageListener 的投递循环，也不能阻断 Automation。
-     */
     if (hasExtensionManager()) {
       try {
         getExtensionManager().handleMessage(message)
@@ -926,7 +628,6 @@ async function startMessageMonitor(
   const monitoring = await client.startMonitor((event) => {
     client.invalidateSessionCache()
     listener.handleNativeChange(event)
-    groupExitMonitorService.notifyDatabaseChanged(event.raw)
     recallArchiveMonitor?.handleDatabaseChange(event.raw)
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) {
@@ -936,8 +637,6 @@ async function startMessageMonitor(
   })
   automationListening = monitoring === true
   messageMonitorActive = monitoring === true
-  // 只读测试模式连本地退群监控状态也不落盘；SSE 不依赖它。
-  if (!isReadOnlyMode()) void groupExitMonitorService.start(monitoring)
   return monitoring
 }
 
@@ -1118,7 +817,6 @@ async function detachActiveDatabaseServices(options?: {
   stickerService = null
   videoAssetService = null
   imageDecryptService = null
-  groupExitMonitorService.stop()
   recallArchiveMonitor?.stop()
   recallArchiveMonitor = null
   activeMessageListener?.dispose()
@@ -1146,7 +844,6 @@ async function rebindActiveDatabaseServices(
   const messageListener = new MessageListenerService(wcdb4Client)
   activeMessageListener = messageListener
   initAutomationService(wcdb4Client, { isListening: () => automationListening })
-  syncExitNoticeScope()
   bindMessageConsumers(messageListener)
   configureRecallProtection(wcdb4Client, resolvedRoot, settings.recallProtectionEnabled)
   voiceService = new VoiceService(wcdb4Client, resolvedRoot)
@@ -1629,7 +1326,6 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
     // 事件代理必须在数据库初始化之前就存在：API server 可能先启动，
     // 此时 SSE 应当能如实报告 database=unavailable，而不是把连接打回 503。
     ensureMessageEventBroker()
-    ensureAgentTaskDispatcher()
     /*
      * 微信进程状态只用于 SSE status 的区分展示；每 5s 采样一次并缓存，
      * 避免每次 status() 都去 spawn 探针。
@@ -1839,7 +1535,6 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
     onConversationIndexed: (conversationId) =>
       knowledgeSearchService?.indexImageOcr(conversationId) ?? Promise.resolve()
   })
-  aiSearchPipelineService = new AiSearchPipelineService(knowledgeSearchService, aiProviderService)
   localQueryApiService = new LocalQueryApiService(knowledgeSearchService)
   // 群员统计复用同一个 Knowledge 实例：它只是「读派生库 + 读成员名单」的编排，
   // 不持有自己的数据库，也不新建索引。
@@ -1872,49 +1567,6 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
     voiceTranscriptionGateway.snapshot(reference)
   )
   setLocalQueryApiService(localQueryApiService)
-  // Query Agent：生产 Runtime 只在这里实例化一次，桌面问问微信与 Agent Hub 共用同一个实例。
-  queryAgentService = new QueryAgentService(
-    aiProviderService,
-    createLocalQueryToolExecutor(localQueryApiService)
-  )
-  askWechatService = new AskWechatService(queryAgentService, {
-    entry: 'desktop',
-    // Legacy 仅在 Runtime 不可恢复错误时使用（见 AskWechatService 的 fallback 规则）。
-    runLegacy: (request) => {
-      if (!aiSearchPipelineService) throw new Error('本地搜索服务尚未初始化')
-      return aiSearchPipelineService.run(request, () => undefined)
-    },
-    log: (record) =>
-      appLogger.write({
-        level: record.level,
-        scope: 'query-agent',
-        message: record.message,
-        details: record.details
-      })
-  })
-  agentHubService.setQueryAgentService(queryAgentService)
-  // 微信 iLink 连接器直接跑在主进程内：inbound 回调与 outbound 发送都不经过本地 HTTP 桥。
-  agentHubService.setWechatConnector(wechatConnectorService)
-  wechatSendGateway.configureIlinkSender(async (request) => {
-    const target = {
-      to: request.to,
-      ...(request.account_id ? { accountId: request.account_id } : {}),
-      ...(request.context_token ? { contextToken: request.context_token } : {})
-    }
-    if (request.type === 'text') {
-      await wechatConnectorService.sendText({ ...target, text: request.msg })
-      return
-    }
-    if (request.type === 'image' || request.type === 'file') {
-      if (/^https?:\/\//i.test(request.msg)) {
-        await wechatConnectorService.sendMediaUrl({ ...target, mediaUrl: request.msg })
-      } else {
-        await wechatConnectorService.sendMediaPath({ ...target, filePath: request.msg })
-      }
-      return
-    }
-    throw new Error('iLink 通道暂不支持发送语音')
-  })
   knowledgeSearchService.onStatusChange((status) => {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('knowledge:status', status)
@@ -1977,14 +1629,11 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
   /* 启动即对齐本地开关，否则 enabled=true 会潜伏，授权一恢复就自己开跑。 */
   void msgInsertCapabilityService
     .refresh({ databaseReady: capabilityDatabaseReady() })
-    .then((capability) => {
-      enforceExitNoticeGate(capability)
-    })
     .catch((error) => {
       appLogger.write({
         level: 'warn',
         scope: 'capability-gate',
-        message: '启动对齐退群内提示失败',
+        message: '刷新消息插入能力失败',
         details: { error: error instanceof Error ? error.message : String(error) }
       })
     })
@@ -2032,7 +1681,53 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
   })
   createWindow()
   app.on('activate', () => showMainWindow(false))
+  const bot = new WecomBot(join(app.getPath('userData'), 'wecom'), safeStorage, () =>
+    chat.isReady() ? String(chat.getCurrentAccountRoot() || '') : ''
+  )
+  const pushes=new PushCenter(join(app.getPath('userData'),'push-center'),safeStorage,()=>chat.isReady()?String(chat.getCurrentAccountRoot()||''):'',()=>bot.legacyConfig())
+  ipcMain.handle('review:push',async(event,req)=>{
+    if(event.sender!==primaryWindow?.webContents||event.senderFrame!==event.sender.mainFrame)return {error:'请从主窗口操作'}
+    try{return await pushes.request(req)}catch(err){return {error:err instanceof Error&&/^[一-龥]/.test(err.message)?err.message:'无法操作推送配置，请检查本机数据与加密服务'}}
+  })
+  const desk = new ServiceDesk(join(app.getPath('userData'),'service-desk'),chat,bot,{
+    roles:readRoles,runtime:()=>aiProviderService.getRuntimeConfig(),
+    ask:(messages,signal)=>aiProviderService.chat(messages,{timeoutMs:8000},signal)
+  },pushes)
+  ipcMain.handle('review:desk', async (event,req)=>{
+    if(event.sender!==primaryWindow?.webContents||event.senderFrame!==event.sender.mainFrame)return {error:'请从主窗口操作'}
+    try{return await desk.request(req)}catch(error){return {error:error instanceof Error?error.message:'服务数据操作失败'}}
+  })
+  const scanDesk=()=>void desk.tick().catch(()=>console.warn('服务监控检查失败'))
+  const deskTimer=setInterval(scanDesk,30000)
+  app.once('will-quit',()=>clearInterval(deskTimer))
+  // Keep the original complaint directory and per-account history intact.
+  const digests = new Map(digestKinds.map(kind => [kind,new ComplaintDigest(
+    join(app.getPath('userData'), kind + '-digest'), {
+      chat, bot, pushes, roles:readRoles, voice:cachedChatVoice,
+      ask:messages=>aiProviderService.chat(messages),
+      desktop:body=>{
+        if(!Notification.isSupported())throw Error('桌面通知不可用')
+        new Notification({title:digestLabels[kind],body}).show()
+      }
+    },kind)] as const))
+  ipcMain.handle('review:complaints', (event, request:DigestRequest) => {
+    if (event.sender !== primaryWindow?.webContents || event.senderFrame !== event.sender.mainFrame)
+      throw new Error('请从主窗口操作')
+    const service=digests.get(request.kind??'complaint')
+    if(!service)throw Error('未知总结类型')
+    return service.request(request)
+  })
+  const complaintTimer = setInterval(() => {
+    for(const service of digests.values())void service.tick().catch(()=>console.warn('AI 总结未完成，请检查任务配置'))
+  }, 30_000)
+  app.once('will-quit', () => clearInterval(complaintTimer))
   void initExtensionSystem({
+    onReviewNotice: (template, notice) => {
+      if(template==='smart-monitor')void pushes.dispatch({
+        topic:'monitor',title:notice.title,body:notice.body||'',key:notice.dedupeKey||JSON.stringify([notice.title,notice.body,Date.now()]),
+        level:notice.level==='error'?3:notice.level==='warning'?2:1
+      }).catch(()=>console.warn('重要消息推送失败'))
+    },
     appVersion: app.getVersion(),
     getImageDecryptService: () => ensureImageDecryptService(),
     voiceTranscriptionGateway,
@@ -2070,27 +1765,6 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
   ipcMain.handle('app-log:write', (_, entry: AppLogEntry) => appLogger.write(entry))
   ipcMain.handle('app-log:getPath', () => appLogger.logPath)
   ipcMain.handle('app-log:reveal', () => appLogger.reveal())
-  ipcMain.handle('app-update:getState', () => appUpdateService.getState())
-  ipcMain.handle('app-update:check', () => appUpdateService.check())
-  ipcMain.handle('app-update:download', () => appUpdateService.download())
-  appUpdateService.setBeforeQuitAndInstall(() =>
-    runQuitCleanup({ dbDrainTimeoutMs: 2_000, totalTimeoutMs: 4_000 })
-  )
-  ipcMain.handle('app-update:install', () => appUpdateService.install())
-  ipcMain.handle('app-update:openDownloadPage', () => appUpdateService.openDownloadPage())
-  ipcMain.handle('app-update:getIgnoredVersion', () => loadSettings().skippedUpdateVersion)
-  /**
-   * 记录 / 清除「忽略此版本」。
-   *
-   * 传 null 或非法版本号 = 清除。校验放在主进程：渲染层传来的字符串不可信，
-   * 一个脏值会让「忽略」永远命中不了同一条记录，表现为每次都弹。
-   */
-  ipcMain.handle('app-update:setIgnoredVersion', (_, version: unknown) => {
-    const normalized = normalizeSkippedUpdateVersion(version)
-    saveSettings({ ...loadSettings(), skippedUpdateVersion: normalized })
-    return normalized
-  })
-  appUpdateService.scheduleStartupCheck()
   ipcMain.handle('cache:getSummary', () => getCacheSummary(currentIndexDirectories()))
   ipcMain.handle('cache:openKnowledgeDirectory', () =>
     openKnowledgeDirectory(getIndexStorageService().getKnowledgeRoot())
@@ -2225,12 +1899,10 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
           chat.getCurrentAccountRoot() === selectedRoot
         ) {
           console.log('[WCDB4] db:init reuse current connection')
-          void groupExitMonitorService.start(true)
           return { success: true, monitoring: true }
         }
 
         if (previousClient) {
-          groupExitMonitorService.stop()
           try {
             previousClient.stopMonitor()
           } catch (error) {
@@ -2307,45 +1979,8 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
             return undefined
           }
         })
-        /* 退群本地提示的运行时依赖：密钥 / wxid / 账号目录都由主进程提供，
-         * 服务自己不依赖 chat-service 的具体形态。 */
-        configureWechatLocalExitNotice({
-          resolveDatabaseKey: () => chat.getChatDb()?.getWcdb4Client()?.getKey() || '',
-          resolveMyWxid: () => String(chat.getSelfAccountInfo()?.wxid || ''),
-          resolveAccountRoot: () => {
-            const shards = chat.getChatDb()?.getWcdb4Client()?.listMessageShardPaths() || []
-            if (shards.length > 0) return path.dirname(path.dirname(path.dirname(shards[0])))
-            return String(chat.getCurrentAccountRoot() || '')
-          }
-        })
-
         void reconcileMsgInsertRulesOnStart()
         void cleanupLegacyRecallResidueOnStart()
-
-        groupExitMonitorService.setGroupExitHandler((event) => {
-          if (groupExitMonitorService.isNoticeRoom(event.conversationId)) {
-            void wechatLocalExitNoticeService.handleExitEvent(event)
-          }
-          if (!groupExitMonitorService.isMonitoredRoom(event.conversationId)) return undefined
-          try {
-            return getAutomationService()
-              .handleGroupExit(event)
-              .catch((error) => {
-                console.warn(
-                  `[Automation] handleGroupExit failed: ${
-                    error instanceof Error ? error.message : String(error)
-                  }`
-                )
-              })
-          } catch (error) {
-            console.warn(
-              `[Automation] 退群通知未初始化，已跳过本次事件: ${
-                error instanceof Error ? error.message : String(error)
-              }`
-            )
-            return undefined
-          }
-        })
 
         const sessions = await wcdb4Client.getSessionsAsync({ hydrateDisplayNames: false })
         const monitoring = await rebindActiveDatabaseServices(
@@ -2500,106 +2135,6 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
     }
   )
   // 日报等系统动作仍复用现有发送服务；普通聊天不再暴露这个入口。
-  ipcMain.handle('wechat-personal:send', async (_, request: PersonalWechatSendRequest) => {
-    // 项目规则：**所有发送都必须经过 WechatActionGateway**（审计 + 幂等 + 同一个 Send Log）。
-    // 手动发送在改造前从这里直连 `PersonalWechatSendService`，于是完全不留痕 ——
-    // 排查「消息到底发没发出去」时恰好缺的就是那份证据。
-    // 普通手动发送保持 triggerType=user；带 postfixText 的日报图片由 Gateway 编排成
-    // 两个 automation action，以复用同一条 3s 队列，并严格在图片 sent 后才发后置词。
-    if (
-      request.type === 'text' ||
-      request.type === 'image' ||
-      request.type === 'video' ||
-      request.type === 'file' ||
-      request.type === 'music'
-    ) {
-      const to = String(request.to || '').trim()
-      const recipient = {
-        type:
-          request.isGroup || to.endsWith('@chatroom') ? ('group' as const) : ('contact' as const),
-        id: to
-      }
-      if (request.type === 'image' && request.postfixText !== undefined) {
-        const sequence = await wechatActionGateway.executeReportImageSequence({
-          recipient,
-          imagePath: String(request.filePath || ''),
-          postfixText: request.postfixText
-        })
-        const imageResult = toPersonalWechatSendResult(
-          sequence.image,
-          await currentPersonalWechatSenderStatus()
-        )
-        if (!imageResult.success || !sequence.postfix) return imageResult
-        return {
-          ...imageResult,
-          postfixSent: sequence.postfix.status === 'sent',
-          ...(sequence.postfix.status === 'sent'
-            ? {}
-            : { postfixError: sequence.postfix.reason || '后置词发送失败' })
-        }
-      }
-      const action = await wechatActionGateway.execute({
-        origin: 'user_manual',
-        purpose:
-          request.type === 'text'
-            ? 'manual_text'
-            : request.type === 'video'
-              ? 'manual_video'
-              : request.type === 'file'
-                ? 'manual_file'
-                : request.type === 'music'
-                  ? 'manual_music'
-                  : 'manual_image',
-        triggerType: 'user',
-        recipient,
-        content:
-          request.type === 'text'
-            ? {
-                type: 'text',
-                text: String(request.text || ''),
-                ...(request.at ? { at: request.at } : {})
-              }
-            : request.type === 'video'
-              ? { type: 'video', path: String(request.filePath || '') }
-              : request.type === 'file'
-                ? {
-                    type: 'file',
-                    path: String(request.filePath || ''),
-                    ...(request.fileName ? { name: request.fileName } : {})
-                  }
-                : request.type === 'music'
-                  ? {
-                      type: 'music',
-                      title: String(request.title || ''),
-                      url: String(request.url || ''),
-                      ...(request.dataurl ? { dataurl: request.dataurl } : {}),
-                      ...(request.lowdataurl ? { lowdataurl: request.lowdataurl } : {}),
-                      ...(request.des ? { des: request.des } : {}),
-                      ...(request.albumUrl ? { albumUrl: request.albumUrl } : {}),
-                      ...(request.lyric ? { lyric: request.lyric } : {}),
-                      ...(request.appid ? { appid: request.appid } : {})
-                    }
-                  : { type: 'image', path: String(request.filePath || '') }
-      })
-      // 返回契约保持 `PersonalWechatSendResult`，界面判读不用改。
-      return toPersonalWechatSendResult(action, await currentPersonalWechatSenderStatus())
-    }
-
-    // 语音仍走既有分支：它有自己的网关入口 `wechat-personal:sendGeneratedTtsVoice`，
-    // 且需要先解析当前账号 wxid 才能编码。
-    if (String(request.fromId || '').trim()) {
-      return personalWechatSendService.send(request)
-    }
-    let fromId = ''
-    try {
-      const self = await chat.getSelfAccountInfoAsync()
-      fromId = String(self?.wxid || '').trim()
-    } catch {
-      // 无法读取账号 wxid 时仍交给发送服务返回规范化错误。
-    }
-    return personalWechatSendService.send(fromId ? { ...request, fromId } : request)
-  })
-
   ipcMain.handle('key:autoGetImageKey', async (event, options?: { save?: boolean }) => {
     const settings = loadSettings()
     const self = chat.getSelfAccountInfo()
@@ -3368,6 +2903,77 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
     }
   )
 
+  let exportingGroups = false
+  ipcMain.handle(
+    'export:group-book',
+    async (event, req: import('../shared/group-book').GroupBookRequest) => {
+      if (exportingGroups) return { error: '已有群聊正在导出' }
+      if (!chat.isReady()) return { error: '请先连接数据库' }
+      const root = chat.getCurrentAccountRoot()
+      exportingGroups = true
+      try {
+        const { bounds, groupBookFilename, writeGroups } = await import('./group-book')
+        bounds(req)
+        const chosen = await dialog.showSaveDialog({
+          title: '保存群聊工作簿',
+          defaultPath: groupBookFilename(),
+          filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
+        })
+        if (chosen.canceled || !chosen.filePath) return null
+        if (!chosen.filePath.toLowerCase().endsWith('.xlsx')) return { error: '请选择 .xlsx 文件' }
+        return await writeGroups(
+          chosen.filePath,
+          req,
+          chat,
+          (p) => {
+            if (!event.sender.isDestroyed()) event.sender.send('export:group-book-progress', p)
+          },
+          root,
+          async (message) => {
+            const data = message.contentData
+            if (data?.type === 'sticker') {
+              stickerService ??= new StickerService(chat.getChatDb()?.getWcdb4Client())
+              const sticker = await stickerService.resolveSticker(
+                data.url || data.thumbUrl,
+                data.md5,
+                true
+              )
+              return sticker.data
+            }
+            const md5 =
+              data?.type === 'image'
+                ? data.md5
+                : data?.type === 'quote'
+                  ? data.quotedImageMd5
+                  : undefined
+            const dat =
+              data?.type === 'image'
+                ? data.datName
+                : data?.type === 'quote'
+                  ? data.quotedImageDatName
+                  : undefined
+            if (!md5 && !dat) return undefined
+            const response = await readChatImage(event, md5, dat, message.sessionId, {
+              preferThumbnail: true,
+              includeData: true
+            })
+            return 'data' in response ? response.data : undefined
+          },
+          cachedChatVoice
+        )
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : ''
+        return {
+          error: /^(群聊超过|数据库已|所选群聊|请重新选择|开始日期|日期无效)/.test(reason)
+            ? reason
+            : '导出失败，请检查数据库连接、文件占用和磁盘空间'
+        }
+      } finally {
+        exportingGroups = false
+      }
+    }
+  )
+
   ipcMain.handle('db:getContacts', async (_, filter?: string) => {
     const accountRoot = chat.getCurrentAccountRoot()
     const contacts = accountRoot
@@ -3416,7 +3022,10 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
         wcdbDebugLog(
           `[${requestId}] IPC db:getMessages end rows=${messages.length} cost=${Date.now() - startedAt}ms`
         )
-        return messages
+        return messages.map((m) => {
+          const voiceTranscript = cachedChatVoice(m)
+          return voiceTranscript ? { ...m, voiceTranscript } : m
+        })
       } catch (error) {
         wcdbDebugLog(`[${requestId}] IPC db:getMessages error cost=${Date.now() - startedAt}ms`)
         throw error
@@ -3531,259 +3140,7 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
     }
   )
 
-  ipcMain.handle('group-exit-monitor:getState', () => groupExitMonitorService.getState())
-  ipcMain.handle('group-exit-monitor:setEnabled', (_, enabled: boolean) =>
-    groupExitMonitorService.setEnabled(enabled === true)
-  )
-  /**
-   * 保存**监控范围**。
-   *
-   * 只有一个参数：旧版第二个参数（通知群聊）已经迁到「自动化 → 退群通知」，
-   * 退群监控不再持有任何通知配置。
-   */
-  /* 监控范围变化不再触发任何规则补齐：防撤回的目标是「全部有消息表的会话」，
-   * 与退群监控选中的群无关；退群提示也已经改成事件驱动、不依赖 per-room 规则。 */
-  ipcMain.handle('group-exit-monitor:setGroups', (_, roomIds: string[]) =>
-    groupExitMonitorService.setMonitoredRoomIds(Array.isArray(roomIds) ? roomIds : [])
-  )
-  ipcMain.handle('group-exit-monitor:checkNow', () => groupExitMonitorService.checkNow())
-  /**
-   * 按群查退群事件（档案合并展示用）。
-   *
-   * 时间参数是 epoch **毫秒**，与事件的 `detectedAt` 同口径。
-   */
-  ipcMain.handle('group-exit-monitor:listEvents', (_, query: unknown) => {
-    const input = (query || {}) as {
-      roomId?: unknown
-      sinceMs?: unknown
-      untilMs?: unknown
-      limit?: unknown
-    }
-    return groupExitMonitorService.listEvents({
-      roomId: typeof input.roomId === 'string' ? input.roomId : undefined,
-      sinceMs: Number(input.sinceMs),
-      untilMs: Number(input.untilMs),
-      limit: Number(input.limit)
-    })
-  })
-  ipcMain.handle('group-exit-monitor:clearEvents', () => groupExitMonitorService.clearEvents())
-  ipcMain.handle('group-exit-monitor:markRead', (_, readAt?: number) =>
-    groupExitMonitorService.markRead(readAt)
-  )
   ipcMain.handle('wechat-action-log:list', () => wechatActionLogService.list())
-
-  /**
-   * Automation v1（@我生成日报）。
-   *
-   * 规则与执行日志都是纯文件存储，**不依赖数据库**，所以这两组 handler 在数据库
-   * 解锁前也可以安全调用；只有 `getStatus` / `listGroups` 需要会话数据，因此用
-   * `tryAutomationService()` 兜底，避免渲染层在启动阶段拿到一个 rejected promise。
-   */
-  const tryAutomationService = (): ReturnType<typeof getAutomationService> | null => {
-    try {
-      return getAutomationService()
-    } catch {
-      return null
-    }
-  }
-  ipcMain.handle('automation:listRules', () => automationRuleStore.listRules())
-  ipcMain.handle('automation:createRule', (_, draft: unknown) =>
-    automationRuleStore.createRule(draft)
-  )
-  ipcMain.handle('automation:updateRule', (_, input: unknown) => {
-    const payload = (input || {}) as { id?: unknown; draft?: unknown }
-    return automationRuleStore.updateRule(String(payload.id || ''), payload.draft) ?? null
-  })
-  ipcMain.handle('automation:deleteRule', (_, id: string) => automationRuleStore.deleteRule(id))
-  ipcMain.handle('automation:setRuleEnabled', (_, input: unknown) => {
-    const payload = (input || {}) as { id?: unknown; enabled?: unknown }
-    return (
-      automationRuleStore.setRuleEnabled(String(payload.id || ''), payload.enabled === true) ?? null
-    )
-  })
-  ipcMain.handle('automation:listExecutions', (_, query: unknown) => {
-    const input = (query || {}) as { limit?: unknown }
-    return automationExecutionLogService.list({ limit: Number(input.limit) })
-  })
-  ipcMain.handle('automation:clearExecutions', () => automationExecutionLogService.clear())
-  ipcMain.handle('automation:listGroups', () => tryAutomationService()?.listGroups() ?? [])
-  /**
-   * 微信消息插入开关 —— 读取。
-   *
-   * 只走本进程只读路径（分片目录 + 开关值），不持有任何写权限。
-   * 状态里同时给出 desiredEnabled / effectiveEnabled：开关值写成功不等于功能
-   * 真的生效（规则可能没装齐），渲染层不能只看前者。
-   */
-  ipcMain.handle('automation:getMsgInsertSwitches', async () => {
-    /* 🔴 纯读：任何 get/status 都不允许写微信库、不允许触发 DDL。
-     * 需要顺带补齐规则的场景走 automation:refreshMsgInsertSwitches。
-     * 授权判定只走本机 HTTP + 文件 stat，同样不碰数据库。 */
-    return attachCapability(buildMsgInsertSwitchesSnapshot())
-  })
-  /**
-   * 微信消息插入开关 —— **运行期刷新**（允许在分片集合变化时补一次规则）。
-   *
-   * 与 GET 的分工：GET 必须纯读；但"微信运行期间新建了 message_N.db"这种情况需要补规则，
-   * 否则新分片里的会话永远显示未就绪 —— 而规则补齐只在**启动时**跑过一次。
-   * 用户侧看到的表现就是"计数变了，但分子追不上分母"。
-   *
-   * 成本控制：分片清单指纹没变 → 只做纯读立刻返回；变了才 spawn 一次 helper。
-   */
-  ipcMain.handle('automation:refreshMsgInsertSwitches', async () => {
-    const scope = resolveMsgInsertScopeInput()
-    const client = chat.getChatDb()?.getWcdb4Client()
-    if (scope && client) {
-      try {
-        const signature = client
-          .listMessageShardPaths()
-          .map((item) => path.basename(item))
-          .join(',')
-        /*
-         * 分片变了只在「确实有授权」时补齐。
-         * 指纹必须**补齐成功之后**才更新：否则无授权跳过一次，等用户激活回来
-         * 分片没变，就再也不会补了（这正是原实现的坑）。
-         */
-        if (signature !== lastMsgInsertReconciledShards) {
-          const gate = await requireCapability()
-          if (gate.ok) {
-            console.log('[MsgInsert] 运行期检测到消息分片变化，重新补齐规则')
-            const done = await reconcileMsgInsertRulesNow(recallRoomsForReconcile(scope))
-            if (done) lastMsgInsertReconciledShards = signature
-          } else {
-            console.log(
-              `[MsgInsert] 跳过运行期补齐：${gate.capability.reasonCode}（授权恢复后会自动重试）`
-            )
-          }
-        }
-      } catch (error) {
-        console.warn('[MsgInsert] 运行期补齐失败:', error)
-      }
-    }
-    return attachCapability(buildMsgInsertSwitchesSnapshot())
-  })
-  /**
-   * 微信消息插入开关 —— 写入。
-   *
-   * 绝不使用本进程的 WCDB 句柄写（只读池会把它钉死）。这里 spawn 一次性 helper：
-   *   先补齐目标会话的规则 → 再写开关值 → 读回校验 → 本进程只读复核。
-   * 失败不伪装成功：partial 会带 failedShards / notReadyRooms 回渲染层。
-   */
-  ipcMain.handle('automation:setMsgInsertSwitch', async (_, input: unknown) => {
-    const payload = (input || {}) as { name?: unknown; enabled?: unknown }
-    const name = String(payload.name || '') as MsgInsertSwitchName
-    if (name !== 'recall_notice' && name !== 'group_exit_notice') {
-      return {
-        success: false,
-        status: emptyMsgInsertStatus('recall_notice'),
-        errorCode: 'UNSUPPORTED_SWITCH',
-        message: '未知的开关'
-      }
-    }
-    /* 只拦开启；关闭永远放行，否则规则会永久锁在微信库里。 */
-    if (payload.enabled === true) {
-      const gate = await requireCapability()
-      if (!gate.ok) {
-        const code = reasonToErrorCode(gate.capability)
-        return {
-          success: false,
-          status: emptyMsgInsertStatus(name, code, gate.capability.message),
-          errorCode: code,
-          message: gate.capability.message
-        }
-      }
-    }
-    /*
-     * 退群提示是**事件驱动**的（GroupExitMonitorService 发事件 → 一次性插一条），
-     * 不装任何 per-room 规则。所以它的开关只是本地设置：
-     * 既不 spawn helper，也不碰微信库。
-     */
-    if (name === 'group_exit_notice') {
-      const toggled = wechatLocalExitNoticeService.setEnabled(payload.enabled === true)
-      if (toggled.error) {
-        return {
-          success: false,
-          status: eventModeStatus(name, toggled.enabled, exitNoticeGroupCount()),
-          errorCode: 'UNKNOWN',
-          message: '保存开关状态失败'
-        }
-      }
-      /* 开关一变，检测范围随之变（开 → 全部群聊；关 → 只剩勾选的群）。 */
-      syncExitNoticeScope()
-      return {
-        success: true,
-        status: eventModeStatus(name, toggled.enabled, exitNoticeGroupCount())
-      }
-    }
-
-    const scope = resolveMsgInsertScopeInput()
-    const client = chat.getChatDb()?.getWcdb4Client()
-    if (!scope || !client) {
-      return {
-        success: false,
-        status: emptyMsgInsertStatus(name),
-        errorCode: 'DATABASE_UNAVAILABLE',
-        message: '微信数据库尚未连接'
-      }
-    }
-    return applyMsgInsertSwitch({
-      ...scope,
-      name,
-      enabled: payload.enabled === true,
-      myWxid: String(chat.getSelfAccountInfo()?.wxid || ''),
-      /* 密钥只在这里读一次，随后直接进 helper 的 stdin，绝不落盘 / 进 argv */
-      databaseKey: client.getKey()
-    })
-  })
-  /**
-   * 保存「退群通知」规则（singleton upsert）。
-   *
-   * 单独一个通道而不是复用 `updateRule`：这条规则是系统规则，
-   * 保存语义是"存在即更新、不存在即创建"，且 id 固定 —— 不允许渲染层自己拼 id。
-   */
-  ipcMain.handle('automation:saveLeaveNotificationRule', (_, draft: unknown) =>
-    automationRuleStore.saveLeaveNotificationRule(draft)
-  )
-  /**
-   * 「指定好友」的可选项。
-   *
-   * 过滤（群聊 / 公众号 / 文件传输助手 / 自己）在 main 侧完成 ——
-   * 只有这里知道当前登录账号是谁，渲染层再筛一遍必然会漂移。
-   */
-  ipcMain.handle('automation:listSendableContacts', () => {
-    try {
-      const selfWxid = String(chat.getSelfAccountInfo()?.wxid || '')
-      return filterSendableFriendContacts(chat.listContacts(), selfWxid).map((contact) => ({
-        id: String(contact.m_nsUsrName || ''),
-        name: leaveNotificationContactDisplayName(contact)
-      }))
-    } catch (error) {
-      console.warn(
-        `[Automation] 读取可选联系人失败: ${error instanceof Error ? error.message : String(error)}`
-      )
-      return []
-    }
-  })
-  ipcMain.handle('automation:getStatus', async () => {
-    const service = tryAutomationService()
-    if (service) return service.getStatus()
-    // 数据库尚未就绪：如实返回「未监听 + 能力未知」，而不是假装一切正常。
-    const todayStart = new Date()
-    todayStart.setHours(0, 0, 0, 0)
-    const counts = automationExecutionLogService.countSince(todayStart.getTime())
-    return {
-      listening: false,
-      listeningDegraded: true,
-      todayExecutions: counts.total,
-      todaySuccesses: counts.success,
-      sendCapability: {
-        supported: false,
-        ready: false,
-        canSendText: false,
-        canSendImage: false,
-        message: '数据库尚未就绪，暂时无法获知微信发送能力'
-      }
-    }
-  })
 
   ipcMain.handle('db:search', (_, keyword: string) => chat.searchMessages(keyword))
   /** 会话最后活跃时间（epoch ms，按 md5 索引）：只用于排序展示，不参与索引判断。 */
@@ -3888,56 +3245,35 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
     if (blocked) return { blocked }
     return imageTextIndexService.repairKnowledgeIndex()
   })
-  ipcMain.handle('ai-search:run', (event, request: AiSearchPipelineRequest) => {
-    if (!aiSearchPipelineService) throw new Error('本地搜索服务尚未初始化')
-    return aiSearchPipelineService.run(request, (progress) => {
-      if (!event.sender.isDestroyed()) event.sender.send('ai-search:progress', progress)
-    })
-  })
-  ipcMain.handle('ai-search:cancel', (_, requestId: string) => {
-    if (!aiSearchPipelineService) throw new Error('本地搜索服务尚未初始化')
-    return aiSearchPipelineService.cancel(requestId)
-  })
   voiceBatchService = new VoiceBatchService(voiceRecognition)
   voiceBatchService.onProgress((progress) => {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('voice:batchProgress', progress)
     }
   })
-  ipcMain.handle('ai-search:getProviderStatus', () => aiProviderService.getAiSearchProviderStatus())
-  // 问问微信主路径：查询大脑走 Query Agent Runtime（与 Agent Hub 同一实现）。
-  ipcMain.handle(
-    'ask-wechat:getConfig',
-    (): AskWechatConfig => ({ queryAgentEnabled: loadSettings().queryAgentEnabled !== false })
-  )
-  ipcMain.handle(
-    'ask-wechat:query',
-    (event, request: AskWechatQueryRequest): Promise<AskWechatQueryResult> => {
-      if (!askWechatService) throw new Error('本地查询服务尚未初始化')
-      // 进度事件只在真实 Runtime 边界产生，并且**带 requestId** 回传：
-      // UI 可以据此忽略过期请求的进度（用户连问两次时不会串台）。
-      return askWechatService.ask(request, 'default', (progress) => {
-        if (!event.sender.isDestroyed()) {
-          event.sender.send('ask-wechat:progress', request.requestId, progress)
-        }
-      })
-    }
-  )
-  ipcMain.handle('ask-wechat:forgetConversation', () => {
-    askWechatService?.forgetConversation()
+  ipcMain.handle('review:roles', (event, input) => {
+    if (event.sender !== primaryWindow?.webContents || event.senderFrame !== event.sender.mainFrame)
+      throw new Error('请从主窗口操作')
+    return input === undefined ? readRoles() : saveRoles(input)
   })
-  ipcMain.handle(
-    'ai-search:authorizeExternalProvider',
-    (_, request: AiSearchExternalAuthorizationRequest) => {
-      if (!aiSearchPipelineService) throw new Error('本地搜索服务尚未初始化')
-      return aiSearchPipelineService.authorizeExternalProvider(request)
-    }
-  )
-
+  ipcMain.handle('review:analyze', async (event, text) => {
+    if (event.sender !== primaryWindow?.webContents || event.senderFrame !== event.sender.mainFrame ||
+        typeof text !== 'string' || !text.trim() || text.length > 20000)
+      return { success: false, error: '请选择不超过 20000 字的消息' }
+    return aiProviderService.chat(applyRole('review', [
+      { role: 'system', content: '复核单条聊天消息是否涉及投诉。用简短中文列出初步判断、原文依据、还需核实的信息。不要直接定责或扣分。' },
+      { role: 'user', content: text }
+    ]))
+  })
   ipcMain.handle(
     'ai:chat',
     async (_, messages: { role: string; content: string }[], options?: AIChatRequestOptions) =>
-      aiProviderService.chat(messages, options)
+      aiProviderService.chat(
+        messages[0]?.role === 'system' && messages[0].content === GROUP_REPORT_SYSTEM_PROMPT
+          ? applyRole('report', messages)
+          : messages,
+        options
+      )
   )
 
   ipcMain.handle('ai:listProviders', () => aiProviderService.list())
@@ -3959,28 +3295,6 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
   ipcMain.handle('ai:migrateLegacy', (_, config: LegacyAIConfig) =>
     aiProviderService.migrateLegacy(config)
   )
-
-  ipcMain.handle('tts:getSettings', () => textToSpeechSettingsService.get())
-  ipcMain.handle('tts:saveSettings', (_, request: SaveTextToSpeechSettingsRequest) =>
-    textToSpeechSettingsService.save(request)
-  )
-  ipcMain.handle('tts:listVoices', (_, request?: ListTextToSpeechVoicesRequest) =>
-    textToSpeechSettingsService.listVoices(request)
-  )
-  ipcMain.handle('tts:synthesize', (_, request: SynthesizeTextToSpeechRequest) =>
-    textToSpeechSettingsService.synthesize(request)
-  )
-  ipcMain.handle('tts:removeGeneratedAudio', (_, filePath: string) =>
-    textToSpeechSettingsService.removeGeneratedAudio(String(filePath || ''))
-  )
-  ipcMain.handle('tts:openApiKeys', async () => {
-    try {
-      await shell.openExternal('https://fish.audio/app/api-keys/')
-      return { success: true }
-    } catch {
-      return { success: false, error: '无法打开 Fish Audio API Key 页面' }
-    }
-  })
 
   ipcMain.handle('copy-image', async (_, imageSource: unknown) => {
     try {
@@ -4053,59 +3367,6 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
   })
 
   ipcMain.handle('wechat-personal:getSendCapability', () => getPersonalWechatSendCapability())
-
-  /**
-   * 定时日报（Automation 的 `scheduled_report` 规则类型）。
-   *
-   * 规则本身的 CRUD 走上面的 `automation:*`；这里只补三块**专属**能力：
-   * 1. 「立即执行」—— 走 `AutomationService.executeScheduledRule(ruleId,'manual')`，
-   *    与 scheduler 触发**同一条链路**（生成 → 落库 → 解析目标 → Gateway 发图）；
-   * 2. 微信异常通知 —— 定时日报失败时的 Agent Hub 推送，随功能保留；
-   * 3. 旧执行记录**只读存档** —— 旧记录无法无损转换，原样保留给 UI 展示。
-   */
-  ipcMain.handle('automation:runScheduledReportRule', async (_, ruleId: string) => {
-    const service = tryAutomationService()
-    if (!service) return { success: false, error: '数据库尚未就绪，暂时无法执行定时日报' }
-    const outcome = await service.executeScheduledRule(String(ruleId || ''), { trigger: 'manual' })
-    if (outcome.executed) {
-      return { success: outcome.status !== 'failed', data: outcome }
-    }
-    // 「没执行」的每一种原因都要能翻译成用户看得懂的一句话 —— 否则点了按钮没反应，无从排查。
-    const skipMessages: Record<string, string> = {
-      missing_rule: '规则 id 无效',
-      rule_not_found: '未找到这条定时日报规则',
-      disabled: '这条定时日报已停用，请先启用再执行',
-      target_needs_review: '这条规则的发送目标需要重新选择后才能执行',
-      in_flight: '这条规则正在执行中，请稍后再试',
-      store_error: '读取规则失败，请稍后再试'
-    }
-    return {
-      success: false,
-      error: skipMessages[outcome.reason || ''] || '定时日报未执行',
-      data: outcome
-    }
-  })
-  ipcMain.handle('automation:listScheduledReportLegacyExecutions', (_, ruleId?: string) =>
-    scheduledReportService.listLegacyExecutions(ruleId)
-  )
-  ipcMain.handle('automation:getScheduledReportNotificationSettings', () =>
-    scheduledReportService.getNotificationSettings()
-  )
-  ipcMain.handle('automation:getScheduledReportNotificationCapability', () =>
-    scheduledReportService.checkNotificationCapability()
-  )
-  ipcMain.handle('automation:setScheduledReportNotificationEnabled', (_, enabled: boolean) =>
-    scheduledReportService.setNotificationEnabled(Boolean(enabled))
-  )
-  ipcMain.handle('automation:testScheduledReportErrorNotification', (_, ruleId: string) => {
-    if (!isTruthyDebugFlag(import.meta.env.VITE_SCHEDULED_REPORT_DEBUG)) {
-      return Promise.resolve({
-        success: false,
-        error: '调试测试按钮未开启，请在 .env 中设置 VITE_SCHEDULED_REPORT_DEBUG=true。'
-      })
-    }
-    return scheduledReportService.testScheduledReportErrorNotification(ruleId)
-  })
 
   ipcMain.handle('report:reveal', async (_, filePath: string) => {
     try {
@@ -4209,7 +3470,7 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
 
   ipcMain.handle(
     'voice:recognize',
-    (_, reference: VoiceMessageReference, options?: { force?: boolean }) => {
+    (_, reference: VoiceMessageReference, options?: { force?: boolean; priority?: 'interactive' | 'background' }) => {
       if (!voiceRecognition) {
         return { success: false, code: 'NOT_CONNECTED', error: '语音识别服务尚未初始化' }
       }
@@ -4255,10 +3516,8 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
     return parseMessageContent(content, messageType)
   })
 
-  ipcMain.handle(
-    'db:getImage',
-    async (
-      _,
+  const readChatImage = async (
+      _: Electron.IpcMainInvokeEvent,
       imageMd5?: string,
       imageDatNameOrThumb?: string | boolean,
       _sessionId?: string,
@@ -4378,7 +3637,7 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
         return buildImageResponse(decodedImage, includeData)
       }, priority)
     }
-  )
+  ipcMain.handle('db:getImage', readChatImage)
 
   // ============================================================
   // AI 图片理解基础设施(ImageInsightService)
@@ -4607,7 +3866,6 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
       if (appShutdownRequested) {
         return { success: false, error: '应用正在退出，数据库重连已取消' }
       }
-      groupExitMonitorService.stop()
       const previousClient = chat.getChatDb()?.getWcdb4Client() || null
       const previousListener = activeMessageListener
       try {
@@ -4755,183 +4013,6 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
       return { success: false, error: error instanceof Error ? error.message : String(error) }
     }
   })
-  ipcMain.handle('agent-hub:getStatus', () => agentHubService.getStatus())
-  ipcMain.handle('agent-hub:getLogs', () => agentHubService.getLogs())
-  ipcMain.handle('agent-hub:clearLogs', () => agentHubService.clearLogs())
-  ipcMain.handle('agent-hub:startLogin', () => agentHubService.startLogin())
-  ipcMain.handle('agent-hub:cancelLogin', () => agentHubService.cancelLogin())
-  ipcMain.handle('agent-hub:reconnect', () => agentHubService.reconnect())
-  ipcMain.handle('agent-hub:disconnect', () => agentHubService.disconnect())
-  // 对话记录：完整收发回看，仅本机，不进日志。
-  ipcMain.handle('agent-hub:getConversations', () => agentHubService.listConversations())
-  ipcMain.handle('agent-hub:getConversation', (_, userId: string) =>
-    agentHubService.getConversation(String(userId || ''))
-  )
-  ipcMain.handle('agent-hub:clearConversations', () => {
-    agentHubService.clearConversations()
-    return { success: true }
-  })
-  ipcMain.handle('wechat-personal:getStatus', () => currentPersonalWechatSenderStatus())
-  ipcMain.handle('wechat-personal:getMacLicenseStatus', () =>
-    macWechatRuntimeManager.getMacLicenseStatus()
-  )
-  ipcMain.handle('wechat-personal:getMacSendRuntimeAvailability', () =>
-    macWechatRuntimeManager.getSendRuntimeAvailability()
-  )
-  ipcMain.handle('wechat-personal:startMacSendRuntime', () => {
-    if (process.platform !== 'darwin') throw new Error('仅 macOS 支持微信发送组件')
-    return macWechatRuntimeManager.startAfterResidualCleanup()
-  })
-  ipcMain.handle('wechat-personal:listMacResidualProcesses', () =>
-    inspectMacWechatResidualProcesses()
-  )
-  ipcMain.handle('wechat-personal:cleanupMacResidualProcesses', async (_, pids: unknown) => {
-    if (process.platform !== 'darwin') throw new Error('仅 macOS 支持清理微信残留进程')
-    if (!Array.isArray(pids)) throw new Error('清理目标无效')
-    const requestedTargets = pids.filter(
-      (target): target is { pid: number; confirmationToken: string } =>
-        Boolean(target) &&
-        typeof target === 'object' &&
-        Number.isSafeInteger((target as { pid?: unknown }).pid) &&
-        typeof (target as { confirmationToken?: unknown }).confirmationToken === 'string'
-    )
-    if (requestedTargets.length === 0) throw new Error('没有确认的清理目标')
-    const currentTargets = await inspectMacWechatResidualProcesses()
-    const confirmedTargets = requestedTargets.filter((requested) =>
-      currentTargets.some(
-        (current) =>
-          current.pid === requested.pid && current.confirmationToken === requested.confirmationToken
-      )
-    )
-    if (confirmedTargets.length === 0) {
-      return { stopped: [], remaining: currentTargets }
-    }
-    let runtimeStopped = false
-    const result = await cleanupMacWechatResidualProcesses(
-      confirmedTargets,
-      undefined,
-      (targets) => {
-        if (
-          targets.some(
-            (target) =>
-              target.targets.includes('host') ||
-              target.targets.includes('frida_helper') ||
-              (macWechatRuntimeManager.getPort() === 4290 &&
-                target.targets.includes('port_4290'))
-          )
-        ) {
-          macWechatRuntimeManager.prepareForResidualCleanup()
-          runtimeStopped = true
-        }
-      }
-    )
-    return { ...result, runtimeStopped }
-  })
-  ipcMain.handle('wechat-personal:refreshMacLicense', () =>
-    macWechatRuntimeManager.refreshMacLicense()
-  )
-  ipcMain.handle('wechat-personal:checkStatus', (_, port?: string) =>
-    personalWechatSendService.checkWindowsStatus(port)
-  )
-  ipcMain.handle('wechat-personal:checkVoiceEnvironment', () =>
-    personalWechatVoiceEnvironmentService.check()
-  )
-  ipcMain.handle('wechat-personal:installPilk', () =>
-    personalWechatVoiceEnvironmentService.installPilk()
-  )
-  ipcMain.handle('wechat-personal:openVoicePythonDownload', async () => {
-    try {
-      await shell.openExternal('https://www.python.org/downloads/macos/')
-      return { success: true }
-    } catch {
-      return { success: false, error: '无法打开 Python 下载页面' }
-    }
-  })
-  ipcMain.handle('wechat-personal:openVoiceFfmpegDownload', async () => {
-    try {
-      await shell.openExternal('https://brew.sh/')
-      return { success: true }
-    } catch {
-      return { success: false, error: '无法打开 FFmpeg 安装页面' }
-    }
-  })
-  ipcMain.handle('wechat-personal:rebind', async () => {
-    if (process.platform !== 'darwin') return personalWechatSendService.rebind()
-
-    const result = await macWechatRuntimeManager.bind()
-    const status = await macWechatRuntimeManager.buildSenderStatus()
-    if (result.ok) return status
-
-    return {
-      ...status,
-      state: 'error',
-      message: result.message,
-      error: result.message
-    }
-  })
-  ipcMain.handle(
-    'wechat-personal:sendGeneratedTtsVoice',
-    async (_, request: PersonalWechatGeneratedTtsVoiceRequest) => {
-      const to = String(request?.to || '').trim()
-      const filePath = String(request?.filePath || '').trim()
-      let fromId = ''
-      try {
-        const self = await chat.getSelfAccountInfoAsync()
-        fromId = String(self?.wxid || '').trim()
-      } catch {
-        // Windows 语音发送需要当前账号 wxid；Gateway 会继续规范化失败结果。
-      }
-      const action = await wechatActionGateway.execute({
-        origin: 'user_tts',
-        purpose: 'tts_voice',
-        triggerType: 'user',
-        recipient: {
-          type: request?.isGroup || to.endsWith('@chatroom') ? 'group' : 'contact',
-          id: to
-        },
-        content: { type: 'voice', path: filePath },
-        metadata: fromId ? { fromId } : undefined
-      })
-      const sendResult =
-        action.sendResult && typeof action.sendResult === 'object'
-          ? (action.sendResult as PersonalWechatSendResult)
-          : undefined
-      const status = sendResult?.status || (await currentPersonalWechatSenderStatus())
-      return { action, status }
-    }
-  )
-  ipcMain.handle('wechat-personal:getVoiceDiagnostic', () =>
-    personalWechatSendService.getLatestVoiceDiagnostic()
-  )
-  ipcMain.handle('wechat-personal:selectFile', async (event) => {
-    const window = BrowserWindow.fromWebContents(event.sender)
-    const result = await dialog.showOpenDialog(window!, {
-      title: '选择要发送的文件',
-      properties: ['openFile']
-    })
-    if (result.canceled || result.filePaths.length === 0) return { canceled: true }
-    const filePath = result.filePaths[0]
-    let size = 0
-    try {
-      size = (await fsPromises.stat(filePath)).size
-    } catch {
-      return { canceled: true }
-    }
-    return { canceled: false, path: filePath, name: path.basename(filePath), size }
-  })
-  ipcMain.handle('agent-hub:selectTestImage', async (event) => {
-    const window = BrowserWindow.fromWebContents(event.sender)
-    const result = await dialog.showOpenDialog(window!, {
-      title: '选择要发送的图片',
-      properties: ['openFile'],
-      filters: [
-        { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] },
-        { name: '所有文件', extensions: ['*'] }
-      ]
-    })
-    return result.canceled ? { canceled: true } : { canceled: false, path: result.filePaths[0] }
-  })
-
   // 启动本地 HTTP API（由 settings.apiEnabled 控制）
   const settings = loadSettings()
   // v2.1.8 and earlier did not have an API token. Generate it once during
@@ -4941,8 +4022,6 @@ app.whenReady().then(async () => {  if (isLegacyMigrationHelper) {
     await apiServer.start(settings.apiHost, settings.apiPort)
   }
 
-  await agentHubService.start(settings)
-  await scheduledReportService.start()
 
   setupTray()
   if (TRAY_MODE) app.dock?.hide()
@@ -4980,9 +4059,6 @@ function runQuitCleanup(options?: {
   const totalTimeoutMs = options?.totalTimeoutMs ?? 5_000
 
   quitCleanupPromise = (async () => {
-    agentHubService.stop()
-    scheduledReportService.stop()
-    groupExitMonitorService.stop()
     if (tray) {
       tray.destroy()
       tray = null

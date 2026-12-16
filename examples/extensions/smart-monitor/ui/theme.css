@@ -630,6 +630,14 @@ code {
   opacity: 0.72;
 }
 
+.item > div { min-width: 0; overflow-wrap: anywhere; }
+.item-actions { display: grid; justify-items: end; gap: 6px; }
+.drawer-header > div { overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .item { grid-template-columns: auto minmax(0, 1fr); }
+  .item-actions { grid-column: 2; display: flex; align-items: center; }
+}
+
 .item-title {
   font-weight: 600;
 }

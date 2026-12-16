@@ -5,7 +5,6 @@
  * 第一版不做：regex、IF/ELSE 嵌套、可视化编排、Webhook、通用 AI 机器人。
  */
 
-import { normalizeGroupExitNotificationTemplate } from './group-exit-monitor'
 import { isSelectableReportTemplateId, type SelectableReportTemplateId } from './report-templates'
 import type {
   ScheduledReportMemberNameMode,
@@ -33,76 +32,16 @@ export type AutomationMessageScope = 'group' | 'direct' | 'all'
  * 决定**这条规则由什么驱动、有哪些字段有意义**：
  * - `daily_report`：消息驱动，条件 + 动作链（@我生成日报）；
  * - `scheduled_report`：时间驱动，日程 + 日报配置 + 发送目标（定时日报）；
- * - `leave_notification`：退群事件驱动，通知目标 + 模板（退群通知）。
  *
  * ⚠️ 这是一条**硬分派**：`matchAutomationRule` 只放行 `daily_report`，
- * 否则一条 keyword 为空的定时/退群规则会命中**每一条群消息**。
+ * 否则一条 keyword 为空的定时规则会命中**每一条群消息**。
  */
-export type AutomationRuleType = 'daily_report' | 'scheduled_report' | 'leave_notification'
+export type AutomationRuleType = 'daily_report' | 'scheduled_report'
 
 /** 规则类型的界面标签（Tab 与首页卡片共用一处文案）。 */
 export const AUTOMATION_RULE_TYPE_LABELS: Record<AutomationRuleType, string> = {
   daily_report: '@我生成日报',
-  scheduled_report: '定时日报',
-  leave_notification: '退群通知'
-}
-
-/** 退群通知发到哪里。刻意只有这四种。 */
-export type LeaveNotificationTargetType = 'source_chat' | 'self' | 'file_transfer' | 'contact'
-
-export interface LeaveNotificationTarget {
-  type: LeaveNotificationTargetType
-  /**
-   * `contact` 时必填。
-   *
-   * **稳定 id（wxid）**，不是显示昵称 —— 昵称会改，改完就发错人。
-   */
-  contactId?: string
-}
-
-/**
- * 退群通知的**通知范围** —— 对「退群监控 → 管理群聊」选中集合的二次筛选。
- *
- * 旧版这里是 `notificationRoomIds`（per-group 多值）：管理群聊选 N 个群，
- * 通知群聊再从这 N 个里勾子集。迁移到自动化时被压成单值目标，二次筛选能力随之丢失，
- * 于是"规则一启用就全量通知"。本字段把它恢复回来 —— 语义与旧版逐字对齐：
- *
- * - `all`      = 全部已监控群聊。**旧规则缺字段时的归一化结果**，保持既有行为不变。
- * - `selected` = 仅 `notifyRoomIds` 里的群。
- */
-export type LeaveNotificationNotifyScope = 'all' | 'selected'
-
-export interface LeaveNotificationConfig {
-  target: LeaveNotificationTarget
-  template: string
-  /**
-   * 通知范围：哪些**已监控**群聊值得发通知。
-   *
-   * 与 `target` **正交**，两者回答的是不同问题：
-   * - `target`      → 通知**发到哪里**（当前群聊 / 自己 / 文件助手 / 指定好友）
-   * - `notifyScope` → **哪些群的退群**才值得发
-   */
-  notifyScope: LeaveNotificationNotifyScope
-  /**
-   * `notifyScope === 'selected'` 时生效的已监控群聊子集（roomId，即 `xxx@chatroom`）。
-   *
-   * 选中的 id 在本字段里**记住**，所以「全部 ⇄ 仅选中」来回切换不会丢掉用户的勾选；
-   * 但它只在 `notifyScope === 'selected'` 时被读取 —— `notifyScope` 是唯一权威。
-   *
-   * 范围外的 id 不具备危害：未被监控的群不会产生退群事件，自然永不命中。
-   */
-  notifyRoomIds: string[]
-  /**
-   * 迁移时旧配置**无法无损映射**的标记。
-   *
-   * ⚠️ 退群通知的迁移**已经不再产生**它（子集现在可无损表达，见
-   * `leave-notification-migration.ts`）。保留只为两件事：
-   * 1. 存量安装里**已经落盘**的 `targetNeedsReview: true` 仍要拦发送，等用户重选；
-   * 2. 定时日报迁移确实还需要它（`scheduled_report` 的跨群目标是新产品不支持的形态）。
-   *
-   * 为 true 时：规则不执行发送，UI 提示用户重选目标。用户手动保存一次即清除。
-   */
-  targetNeedsReview?: boolean
+  scheduled_report: '定时日报'
 }
 
 /**
@@ -210,7 +149,6 @@ export const SCHEDULED_REPORT_TARGET_OPTIONS: ReadonlyArray<{
 /**
  * 新建定时日报的默认目标：文件传输助手。
  *
- * 与退群通知不同（那边默认「当前群聊」）：
  * 定时日报新建时**绝不能默认发回群里** —— 用户还没确认过就自动往群里发日报，
  * 是最容易造成打扰的一类默认值。
  */
@@ -336,7 +274,7 @@ export function normalizeScheduledReportConfig(input: unknown): ScheduledReportA
     ? (targetRaw.type as ScheduledReportTargetType)
     : SCHEDULED_REPORT_DEFAULT_TARGET_TYPE
   const contactId = String(targetRaw.contactId ?? '').trim()
-  // `contact` 但没有 id → 回落默认目标（与退群通知同口径）：宁可发文件助手，
+  // `contact` 但没有 id → 回落默认目标：宁可发文件助手，
   // 也不能存一条必然失败的规则。
   const effectiveTargetType: ScheduledReportTargetType =
     targetType === 'contact' && !contactId ? SCHEDULED_REPORT_DEFAULT_TARGET_TYPE : targetType
@@ -458,8 +396,6 @@ export interface AutomationRule {
    * `normalizeReplyDelaySeconds()` 处理 ⇒ 缺省即默认 2 秒，不是「不等待」。
    */
   replyDelaySeconds: number
-  /** `ruleType === 'leave_notification'` 时必填。 */
-  leaveNotification?: LeaveNotificationConfig
   /** `ruleType === 'scheduled_report'` 时必填。 */
   scheduledReport?: ScheduledReportAutomationConfig
   createdAt: number
@@ -476,7 +412,6 @@ export type AutomationStepStatus = 'pending' | 'running' | 'success' | 'failed' 
  * - 消息型（`daily_report`）：received / matched / reply / report / send
  * - 定时型（`scheduled_report`）：schedule_triggered / report_generating / report_generated /
  *   send_resolved / report_sent
- * - 退群型（`leave_notification`）：exit_received / exit_matched / exit_target / exit_send
  *
  * 不共用的理由：给定时日报渲染一个「回复确认 已跳过」的步骤是纯噪声，
  * 用户会以为规则配错了。
@@ -630,14 +565,6 @@ export const AUTOMATION_SEND_PURPOSE = {
   /** 日报图片。 */
   report: 'automation_report',
   /**
-   * 退群通知文字。
-   *
-   * 刻意**不复用**历史 purpose `member_left_notification`：那一个被 WechatActionGateway
-   * 的作用域锁绑死在「只能发回事件所在群」，而现在的目标可以是自己 / 文件传输助手 /
-   * 指定好友。用新 purpose 才能真正解除那个锁，同时让旧 purpose 变成无生产者的历史值。
-   */
-  leaveNotification: 'automation_leave_notification',
-  /**
    * 定时日报的图片发送。
    *
    * 刻意**不复用**历史 purpose `scheduled_report`：那一个由已退役的旧定时日报链路发出，
@@ -709,8 +636,6 @@ export interface AutomationRuleDraft {
   cooldownSeconds: number
   /** 命中后等多久再回复确认（秒）。0 = 立刻回复。 */
   replyDelaySeconds: number
-  /** `ruleType === 'leave_notification'` 时的通知配置。 */
-  leaveNotification?: LeaveNotificationConfig
   /** `ruleType === 'scheduled_report'` 时的日报配置。 */
   scheduledReport?: ScheduledReportAutomationConfig
 }
@@ -751,7 +676,7 @@ export interface AutomationRuleTemplate {
   /**
    * 该模板要引用的扩展动作 id。
    *
-   * **可选**：有些扩展（如抖音搬运）只靠消息事件驱动，没有注册自动化动作。
+   * **可选**：有些扩展只靠消息事件驱动，没有注册自动化动作。
    * 它们仍然要出现在这里——用户需要从这里找到入口——只是不能「用规则触发」。
    */
   actionId?: string
@@ -765,36 +690,10 @@ export interface AutomationRuleTemplate {
  * 写在常量里必然过期。
  */
 export const AUTOMATION_RULE_TEMPLATES: AutomationRuleTemplate[] = [
-  {
-    id: 'keyword-reply',
-    name: '关键词自动回复',
-    description: '消息命中关键词时自动回复指定内容',
-    templateId: 'keyword-bot',
-    extensionId: 'com.example.keyword-bot',
-    actionId: 'keyword.reply'
-  },
-  {
-    id: 'douyin-process',
-    name: '抖音视频搬运',
-    description: '被 @ 且消息里带抖音分享链接时，解析视频并发送回原会话',
-    templateId: 'douyin-sender',
-    extensionId: 'com.example.douyin-sender'
-  }
 ]
 
 /** 内置规则 id。固定值，便于升级时不重复创建。 */
 export const BUILTIN_DAILY_REPORT_RULE_ID = 'builtin-mention-me-daily-report'
-
-/**
- * 内置「退群通知」规则 id。
- *
- * 这是一个 **singleton / system rule**：保存永远按这个 id upsert，
- * 不允许"每打开一次编辑页多一条规则"。
- */
-export const BUILTIN_LEAVE_NOTIFICATION_RULE_ID = 'builtin-leave-notification'
-
-/** 退群通知的默认展示名。 */
-export const LEAVE_NOTIFICATION_RULE_NAME = '退群通知'
 
 export const AUTOMATION_STEP_LABELS: Record<AutomationStepKey, string> = {
   received: '收到消息',
@@ -857,139 +756,6 @@ export function matchKeyword(
   return haystack.includes(needle)
 }
 
-/**
- * 退群通知的四种发送目标（展示层单一来源）。
- *
- * UI 单选项与首页卡片摘要都从这里取文案，避免同一句话在两个文件里各写一份、慢慢漂移。
- * **顺序即界面顺序**：`当前群聊` 排第一，因为它也是默认值。
- */
-export const LEAVE_NOTIFICATION_TARGET_OPTIONS: ReadonlyArray<{
-  type: LeaveNotificationTargetType
-  label: string
-  description: string
-}> = [
-  {
-    type: 'source_chat',
-    label: '当前群聊',
-    description: '将通知发送到发生成员退出的群聊。'
-  },
-  {
-    type: 'file_transfer',
-    label: '文件传输助手',
-    description: '将通知发送到文件传输助手。'
-  },
-  {
-    type: 'self',
-    label: '发给自己',
-    description: '将通知发送到当前登录微信账号自己的会话。'
-  },
-  {
-    type: 'contact',
-    label: '指定好友',
-    description: '将通知发送给一个指定联系人。'
-  }
-]
-
-/**
- * 新安装 / 无历史配置时的默认目标。
- *
- * 「当前群聊」= 旧「退群监控」通知的原始行为（通知发回事件所在群），
- * 所以它既是默认值、也排在选项第一位。
- */
-export const LEAVE_NOTIFICATION_DEFAULT_TARGET_TYPE: LeaveNotificationTargetType = 'source_chat'
-
-/**
- * 通知范围的默认值：全部已监控群聊。
- *
- * 选 `all` 而不是 `selected`：新装用户还没做过二次勾选，此时"不通知任何群"
- * 会让规则看起来启用了却永远静默 —— 与旧版 `source_chat` 的既有行为也不一致。
- */
-export const LEAVE_NOTIFICATION_DEFAULT_NOTIFY_SCOPE: LeaveNotificationNotifyScope = 'all'
-
-/**
- * 归一化「通知群聊」子集。
- *
- * 去重 + 去空白 + 丢非字符串。**不**在这里与监控范围求交集 ——
- * shared 读不到退群监控的状态，硬做只会得到第二份"监控范围"的真相。
- */
-export function normalizeLeaveNotificationRoomIds(input: unknown): string[] {
-  if (!Array.isArray(input)) return []
-  const result: string[] = []
-  const seen = new Set<string>()
-  for (const value of input) {
-    if (typeof value !== 'string') continue
-    const roomId = value.trim()
-    if (!roomId || seen.has(roomId)) continue
-    seen.add(roomId)
-    result.push(roomId)
-  }
-  return result
-}
-
-/** 目标类型 → 界面短标签。 */
-export function leaveNotificationTargetLabel(type: LeaveNotificationTargetType): string {
-  return LEAVE_NOTIFICATION_TARGET_OPTIONS.find((option) => option.type === type)?.label ?? ''
-}
-
-/**
- * 「范围」摘要：退群监控覆盖多少个已监控群聊。
- *
- * 数字**必须**来自退群监控（`GroupExitMonitorState`），自动化不维护副本。
- */
-export function describeMonitoredScope(monitoredCount: number): string {
-  return `${Math.max(0, Math.floor(Number(monitoredCount) || 0))} 个已监控群聊`
-}
-
-/**
- * 「通知范围」摘要：二次筛选之后的实际覆盖面。
- *
- * 与 `describeMonitoredScope` 的区别就是这一层筛选：
- * 前者说"监控了几个群"，这里说"其中几个会发通知"。
- */
-export function describeLeaveNotificationNotifyScope(
-  config: LeaveNotificationConfig | undefined,
-  monitoredCount: number
-): string {
-  const monitored = Math.max(0, Math.floor(Number(monitoredCount) || 0))
-  if (config?.notifyScope !== 'selected') return `${monitored} 个已监控群聊（全部）`
-  const selected = normalizeLeaveNotificationRoomIds(config.notifyRoomIds).length
-  // 一个都没勾 = 明确"不通知任何群"，如实说，不退回"全部"。
-  if (!selected) return '未选中任何群聊'
-  return `${selected} / ${monitored} 个已监控群聊`
-}
-
-/**
- * 判定某个群是否在通知范围内。
- *
- * main（执行闸门）与 UI（预览/摘要）共用这一处，避免"界面说会发、实际不发"。
- */
-export function leaveNotificationCoversRoom(
-  config: LeaveNotificationConfig | undefined,
-  roomId: string
-): boolean {
-  if (!config) return false
-  if (config.notifyScope !== 'selected') return true
-  const target = String(roomId || '').trim()
-  if (!target) return false
-  return normalizeLeaveNotificationRoomIds(config.notifyRoomIds).includes(target)
-}
-
-/**
- * 目标的一句话描述（首页卡片摘要用）。
- *
- * `contact` 需要外部把联系人显示名传进来 —— shared 不读通讯录。
- * 名字拿不到时如实说「未选择好友」，不伪造一个收件人。
- */
-export function describeLeaveNotificationTarget(
-  config: LeaveNotificationConfig | undefined,
-  contactDisplayName?: string
-): string {
-  const target = config?.target
-  if (!target) return '未配置'
-  if (target.type === 'contact') return contactDisplayName?.trim() || '未选择好友'
-  return leaveNotificationTargetLabel(target.type)
-}
-
 /** 目标的一句话描述（首页卡片摘要用）。 */
 export function describeScheduledReportTarget(
   config: ScheduledReportAutomationConfig | undefined,
@@ -1003,7 +769,6 @@ export function describeScheduledReportTarget(
 
 /** 触发条件的一句话摘要（UI 展示用，不含任何内部 id）。 */
 export function describeRuleTrigger(rule: AutomationRule): string {
-  if (rule.ruleType === 'leave_notification') return '检测到群成员退出'
   if (rule.ruleType === 'scheduled_report') {
     const time = rule.scheduledReport?.schedule?.time
     return time ? `每天 ${time}` : '按设定时间'
@@ -1018,7 +783,6 @@ export function describeRuleTrigger(rule: AutomationRule): string {
 
 /** 动作链的一句话摘要。 */
 export function describeRuleActions(rule: AutomationRule): string {
-  if (rule.ruleType === 'leave_notification') return '发送退群通知'
   if (rule.ruleType === 'scheduled_report') {
     return `生成并发送${scheduledReportRangeLabel(
       rule.scheduledReport?.report?.range ?? SCHEDULED_REPORT_DEFAULT_RANGE
@@ -1071,62 +835,6 @@ export function createDefaultDailyReportRule(now: number): AutomationRule {
     createdAt: now,
     updatedAt: now
   }
-}
-
-/** 构造内置规则「退群通知」（singleton，固定 id）。 */
-export function createDefaultLeaveNotificationRule(
-  now: number,
-  options: {
-    template?: string
-    target?: LeaveNotificationTarget
-    enabled?: boolean
-    targetNeedsReview?: boolean
-    notifyScope?: LeaveNotificationNotifyScope
-    notifyRoomIds?: string[]
-  } = {}
-): AutomationRule {
-  return {
-    id: BUILTIN_LEAVE_NOTIFICATION_RULE_ID,
-    name: LEAVE_NOTIFICATION_RULE_NAME,
-    // 规则级启停是**唯一**开关；退群通知没有第二个"发送"开关。
-    enabled: options.enabled !== false,
-    ruleType: 'leave_notification',
-    // 由退群事件驱动，不参与消息匹配。这两个字段保留只是为了 schema 完整。
-    trigger: 'message',
-    scope: 'group',
-    conditions: {
-      requireMentionMe: false,
-      keyword: '',
-      keywordMatchMode: 'contains',
-      conversationIds: [],
-      ignoreSelf: true
-    },
-    // 退群通知没有动作链，动作由 leaveNotification 表达。
-    actions: [],
-    // 不套用消息型规则的 cooldown：两次退群不能被 60 秒窗口合并。
-    cooldownSeconds: 0,
-    replyDelaySeconds: AUTOMATION_REPLY_DELAY_DEFAULT_SECONDS,
-    leaveNotification: {
-      target: options.target ?? { type: LEAVE_NOTIFICATION_DEFAULT_TARGET_TYPE },
-      template: normalizeLeaveNotificationTemplate(options.template),
-      // 新装 / 无历史配置 = 全部已监控群聊都通知（与旧版"每个群都勾上"等价）。
-      notifyScope: options.notifyScope ?? LEAVE_NOTIFICATION_DEFAULT_NOTIFY_SCOPE,
-      notifyRoomIds: normalizeLeaveNotificationRoomIds(options.notifyRoomIds),
-      ...(options.targetNeedsReview ? { targetNeedsReview: true } : {})
-    },
-    createdAt: now,
-    updatedAt: now
-  }
-}
-
-/**
- * 模板归一化。
- *
- * 复用退群监控那份校验/归一化（含 legacy 模板升级），保证
- * 「模板规则只有一处实现」——迁移不产生第二套占位符解析。
- */
-export function normalizeLeaveNotificationTemplate(value: unknown): string {
-  return normalizeGroupExitNotificationTemplate(value)
 }
 
 /** 定时日报规则的默认展示名。 */
@@ -1212,12 +920,9 @@ export function normalizeRuleDraft(
 ): AutomationRuleDraft {
   const raw = (input ?? {}) as Partial<AutomationRuleDraft>
   const conditions = (raw.conditions ?? {}) as Partial<AutomationConditions>
+  if (String(raw.ruleType) === 'leave_notification') throw new Error('该自动化规则已停用')
   const ruleType: AutomationRuleType =
-    raw.ruleType === 'leave_notification'
-      ? 'leave_notification'
-      : raw.ruleType === 'scheduled_report'
-        ? 'scheduled_report'
-        : 'daily_report'
+    raw.ruleType === 'scheduled_report' ? 'scheduled_report' : 'daily_report'
   const keywordMatchMode: KeywordMatchMode =
     conditions.keywordMatchMode === 'exact' || conditions.keywordMatchMode === 'prefix'
       ? conditions.keywordMatchMode
@@ -1264,48 +969,8 @@ export function normalizeRuleDraft(
     cooldownSeconds: Number.isFinite(cooldown) ? Math.max(0, Math.floor(cooldown)) : 60,
     replyDelaySeconds: normalizeReplyDelaySeconds(raw.replyDelaySeconds)
   }
-  if (ruleType === 'leave_notification') {
-    return { ...base, leaveNotification: normalizeLeaveNotificationConfig(raw.leaveNotification) }
-  }
   if (ruleType === 'scheduled_report') {
     return { ...base, scheduledReport: normalizeScheduledReportConfig(raw.scheduledReport) }
   }
   return base
-}
-
-/**
- * 收敛退群通知配置。
- *
- * 目标是**必填**的：缺失一律回落到默认目标（文件传输助手），
- * 而不是留一个"没有目标"的规则 —— 那种规则在运行时只能失败。
- * `contact` 缺 contactId 时同样回落，避免存下一条永远发不出去的规则。
- *
- * `notifyScope` 缺失 → 回落 `all`（**不是** `selected`）：已经落盘的规则
- * 都是在"没有二次筛选"的版本下保存的，默认成 `selected` 会让它们静默停发。
- */
-export function normalizeLeaveNotificationConfig(input: unknown): LeaveNotificationConfig {
-  const raw = (input ?? {}) as Partial<LeaveNotificationConfig>
-  const targetRaw = (raw.target ?? {}) as Partial<LeaveNotificationTarget>
-  const allowed: LeaveNotificationTargetType[] = ['source_chat', 'self', 'file_transfer', 'contact']
-  const type: LeaveNotificationTargetType = allowed.includes(
-    targetRaw.type as LeaveNotificationTargetType
-  )
-    ? (targetRaw.type as LeaveNotificationTargetType)
-    : LEAVE_NOTIFICATION_DEFAULT_TARGET_TYPE
-  const contactId = String(targetRaw.contactId ?? '').trim()
-  // `contact` 但没有 id → 回落默认目标；宁可发到文件助手，也不能存一条必然失败的规则。
-  const effectiveType: LeaveNotificationTargetType =
-    type === 'contact' && !contactId ? LEAVE_NOTIFICATION_DEFAULT_TARGET_TYPE : type
-  return {
-    target: {
-      type: effectiveType,
-      ...(effectiveType === 'contact' ? { contactId } : {})
-    },
-    template: normalizeLeaveNotificationTemplate(raw.template),
-    notifyScope:
-      raw.notifyScope === 'selected' ? 'selected' : LEAVE_NOTIFICATION_DEFAULT_NOTIFY_SCOPE,
-    notifyRoomIds: normalizeLeaveNotificationRoomIds(raw.notifyRoomIds),
-    // 用户手动保存一次即视为已确认目标，清除迁移提示。
-    ...(raw.targetNeedsReview === true ? { targetNeedsReview: true } : {})
-  }
 }

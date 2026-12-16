@@ -56,9 +56,9 @@ describe('FirstUseWelcome', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /试试 AI 群聊日报/ }))
+    await user.click(screen.getByRole('button', { name: /试试 AI 总结/ }))
     expect(onOpenReport).toHaveBeenCalledOnce()
-    await user.click(screen.getByRole('button', { name: '问问你的微信' }))
+    await user.click(screen.getByRole('button', { name: '查看重要消息' }))
     expect(onOpenSearch).toHaveBeenCalledOnce()
     await user.click(screen.getByRole('button', { name: '配置 AI 模型' }))
     expect(onOpenAISettings).toHaveBeenCalledOnce()

@@ -148,7 +148,7 @@ export interface ExtensionManagerDependencies {
   ) => Promise<ExtensionRenderHtmlToImageResult>
   /** 群列表（id + 显示名）；用于扩展配置页选择发送目标。 */
   listGroups: () => Promise<Array<{ id: string; name: string }>>
-  aiChat: (messages: Array<{ role: string; content: string }>) => Promise<{ text: string }>
+  aiChat: (messages: Array<{ role: string; content: string }>, extensionId: string) => Promise<{ text: string }>
   /** 当前 AI 是否已配置；不暴露 key、endpoint 或任何凭据。 */
   aiStatus?: () => { configured: boolean; modelName: string }
   /** 当前文字转语音配置与选定音色摘要；不暴露 key。 */
@@ -162,6 +162,7 @@ export interface ExtensionManagerDependencies {
   templatesRoot?: string
   /** 扩展凭据的加密实现；未提供时凭据能力不可用（明确失败，不退化明文）。 */
   secretCipher: ExtensionSecretCipher
+  onReviewNotice?: (template: string, notice: ExtensionNotificationCreateRequest) => void
   now?: () => number
   onChange?: (
     extensionId: string,
@@ -1273,6 +1274,10 @@ export class ExtensionManager {
       ...request,
       ...(targetPageId ? { pageId: targetPageId } : {})
     })
+    if (!created.deduped && record.source === 'template' && record.templateId &&
+        extensionId === 'com.example.' + record.templateId) {
+      this.dependencies.onReviewNotice?.(record.templateId, request)
+    }
     this.dependencies.onChange?.(extensionId, 'notifications')
     return created
   }
@@ -1693,7 +1698,7 @@ export class ExtensionManager {
       sendImage: (id, request, source) => this.sendImage(id, request, source),
       sendVideo: (id, request, source) => this.sendVideo(id, request, source),
       sendVoice: (id, request, source) => this.sendVoice(id, request, source),
-      aiChat: (_id, messages) => this.dependencies.aiChat(messages),
+      aiChat: (id, messages) => this.dependencies.aiChat(messages, id),
       capabilities: (id) => this.buildCapabilitySnapshot(id)
     })
     this.hosts.set(extensionId, host)

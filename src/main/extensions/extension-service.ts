@@ -1,6 +1,9 @@
+import { existsSync, writeFileSync } from 'node:fs'
 import { app, safeStorage } from 'electron'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
+import { applyRole } from '../ai-roles'
+import { extensionScene } from '../../shared/ai-roles'
 import { AIProviderService } from '../services/ai-provider-service'
 import {
   getChatDb,
@@ -27,6 +30,7 @@ import type { VoiceTranscriptionGateway } from '../voice-pipeline/voice-transcri
 import { ExtensionError } from '../../shared/extensions/errors'
 import type { ExtensionMessageRef } from '../../shared/extensions/media'
 import type {
+  ExtensionNotificationCreateRequest,
   ExtensionMessagesQueryRequest,
   ExtensionMessagesQueryResult,
   ExtensionQueriedMessage
@@ -52,6 +56,7 @@ function resolveTemplateRoot(): string {
 }
 
 export interface ExtensionSystemOptions {
+  onReviewNotice?: (template: string, notice: ExtensionNotificationCreateRequest) => void
   appVersion: string
   onChange: (extensionId: string, reason: string) => void
   getImageDecryptService?: () => ImageDecryptService | null
@@ -127,6 +132,7 @@ export async function initExtensionSystem(options: ExtensionSystemOptions): Prom
 
   manager = new ExtensionManager({
     paths: getExtensionPaths(),
+    onReviewNotice: options.onReviewNotice,
     appVersion: options.appVersion,
     getCapability: () => personalWechatCapabilityService.getPersonalWechatSendCapability(),
     checkEntitlement: () => checkExtensionSendEntitlement(),
@@ -415,6 +421,28 @@ export async function initExtensionSystem(options: ExtensionSystemOptions): Prom
     onChange: (extensionId, reason) => options.onChange(extensionId, reason)
   })
   await manager.initialize()
+  // Upgrade only the unmodified bundled monitor. The installer verifies the digest,
+  // preserves the extension data and rolls back if the new host fails to start.
+  const monitor = manager.get('com.example.smart-monitor')
+  if (monitor?.source === 'template' && monitor.template?.id === 'smart-monitor' &&
+      monitor.version === '1.0.1') {
+    const result = await manager.installTemplate('smart-monitor')
+    if (!result.success) console.warn('重要消息监控未更新，保留原版本', result.error?.code)
+  }
+  // Preserve existing installations and remember explicit removals on subsequent launches.
+  for (const id of ['smart-monitor']) {
+    const marker = path.join(getExtensionPaths().stateDir, 'review-installed-' + id)
+    if (existsSync(marker)) continue
+    try {
+      if (!manager.get('com.example.' + id) && !(await manager.installTemplate(id)).success) {
+        console.warn('预装扩展失败', id)
+        continue
+      }
+      writeFileSync(marker, '1')
+    } catch {
+      console.warn('预装扩展未完成', id)
+    }
+  }
 }
 
 export function getExtensionManager(): ExtensionManager {
@@ -593,9 +621,11 @@ async function queryConversationMessages(
 }
 
 async function chatWithConfiguredProvider(
-  messages: Array<{ role: string; content: string }>
+  messages: Array<{ role: string; content: string }>,
+  extensionId: string
 ): Promise<{ text: string }> {
-  const result = await new AIProviderService().chat(messages)
+  const scene = extensionScene(extensionId)
+  const result = await new AIProviderService().chat(scene ? applyRole(scene, messages) : messages)
   if (!result.success) {
     throw new ExtensionError('CAPABILITY_UNAVAILABLE', result.error || 'AI 调用失败')
   }

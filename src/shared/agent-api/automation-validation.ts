@@ -7,7 +7,6 @@ import {
   type AutomationRuleDraft,
   type AutomationRuleType
 } from '../automation'
-import { validateGroupExitNotificationTemplate } from '../group-exit-monitor'
 import { isSelectableReportTemplateId } from '../report-templates'
 import {
   type ScheduledReportMemberNameMode,
@@ -18,7 +17,7 @@ import type { AgentAutomationValidationIssue } from './contracts'
 
 type JsonRecord = Record<string, unknown>
 
-const RULE_TYPES: AutomationRuleType[] = ['daily_report', 'scheduled_report', 'leave_notification']
+const RULE_TYPES: AutomationRuleType[] = ['daily_report', 'scheduled_report']
 const SCOPES = ['group', 'direct', 'all'] as const
 const KEYWORD_MODES = ['contains', 'exact', 'prefix'] as const
 const ACTION_TYPES = ['replyText', 'generateReport', 'sendReportImage'] as const
@@ -297,47 +296,6 @@ function validateScheduledReport(raw: JsonRecord, issues: AgentAutomationValidat
   validateTarget(raw.target, 'scheduledReport.target', issues)
 }
 
-function validateLeaveNotification(
-  raw: JsonRecord,
-  issues: AgentAutomationValidationIssue[]
-): void {
-  checkBoolean(raw.targetNeedsReview, 'leaveNotification.targetNeedsReview', issues)
-  if (raw.targetNeedsReview === true) {
-    addIssue(
-      issues,
-      'leaveNotification.targetNeedsReview',
-      'target_needs_review',
-      '发送目标需要在 TraceMemo 中重新确认'
-    )
-  }
-  validateTarget(raw.target, 'leaveNotification.target', issues)
-  checkEnum(raw.notifyScope, 'leaveNotification.notifyScope', ['all', 'selected'], issues, true)
-  if (!Array.isArray(raw.notifyRoomIds)) {
-    addIssue(issues, 'leaveNotification.notifyRoomIds', 'invalid_type', '必须是群聊 ID 数组')
-  } else {
-    if (raw.notifyRoomIds.length > 500) {
-      addIssue(issues, 'leaveNotification.notifyRoomIds', 'too_many_items', '最多支持 500 个群聊')
-    }
-    raw.notifyRoomIds.forEach((id, index) =>
-      checkString(id, `leaveNotification.notifyRoomIds[${index}]`, issues, {
-        required: true,
-        max: 300
-      })
-    )
-  }
-  checkString(raw.template, 'leaveNotification.template', issues, { required: true, max: 2_000 })
-  const templateResult = validateGroupExitNotificationTemplate(raw.template)
-  if (!templateResult.valid) {
-    addIssue(
-      issues,
-      'leaveNotification.template',
-      'invalid_template',
-      templateResult.error || '模板无效'
-    )
-  }
-}
-
-/** Strict structural validation before the existing tolerant Store normalizer is called. */
 export function validateAutomationDraftShape(input: unknown): {
   valid: boolean
   issues: AgentAutomationValidationIssue[]
@@ -357,7 +315,6 @@ export function validateAutomationDraftShape(input: unknown): {
       'actions',
       'cooldownSeconds',
       'replyDelaySeconds',
-      'leaveNotification',
       'scheduledReport'
     ],
     issues
@@ -389,9 +346,6 @@ export function validateAutomationDraftShape(input: unknown): {
   if (raw.ruleType !== 'scheduled_report' && raw.scheduledReport !== undefined) {
     addIssue(issues, 'scheduledReport', 'unexpected_field', '此规则类型不支持 scheduledReport')
   }
-  if (raw.ruleType !== 'leave_notification' && raw.leaveNotification !== undefined) {
-    addIssue(issues, 'leaveNotification', 'unexpected_field', '此规则类型不支持 leaveNotification')
-  }
 
   if (raw.ruleType === 'daily_report') validateDailyReport(raw, issues)
   if (raw.ruleType === 'scheduled_report') {
@@ -405,19 +359,6 @@ export function validateAutomationDraftShape(input: unknown): {
         issues
       )
       if (scheduled) validateScheduledReport(scheduled, issues)
-    }
-  }
-  if (raw.ruleType === 'leave_notification') {
-    if (raw.leaveNotification === undefined) {
-      addIssue(issues, 'leaveNotification', 'required', '必须提供退群通知配置')
-    } else {
-      const leave = checkObject(
-        raw.leaveNotification,
-        'leaveNotification',
-        ['target', 'template', 'notifyScope', 'notifyRoomIds', 'targetNeedsReview'],
-        issues
-      )
-      if (leave) validateLeaveNotification(leave, issues)
     }
   }
 

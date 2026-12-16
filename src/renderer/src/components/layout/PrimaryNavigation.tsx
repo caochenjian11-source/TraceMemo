@@ -1,6 +1,6 @@
 import React from 'react'
-import { AppPage, PRIMARY_NAV_ITEMS } from './navigation'
-import type { GroupExitMonitorState } from '../../../../shared/group-exit-monitor'
+import { AppPage, NAV_SECTIONS } from './navigation'
+import { getHiddenNavPages, subscribeNavHiddenChange } from '../../utils/navPreferences'
 import type { ExtensionNavigationIcon } from '../../../../shared/extensions/manifest'
 import type {
   ExtensionNotificationSummary,
@@ -88,6 +88,48 @@ function ExtensionNavIcon({ icon }: { icon: ExtensionNavigationIcon }): React.Re
 
 function NavIcon({ page }: NavIconProps): React.ReactElement {
   switch (page) {
+    case 'important':
+      return <ExtensionNavIcon icon="bell" />
+    case 'service-stats':
+    case 'overview':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+        >
+          <path d="M3 3h7v10H3zM14 3h7v6h-7zM3 17h7v4H3zM14 13h7v8h-7z" />
+        </svg>
+      )
+    case 'ai-config':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="5" y="5" width="14" height="14" rx="3" />
+          <path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3M9 15l2-6 2 6m-3.5-2h3M15 9v6" />
+        </svg>
+      )
+    case 'team':
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          width="18"
+          height="18"
+        >
+          <circle cx="9" cy="7" r="3.5" />
+          <path d="M2 21v-2a7 6 0 0 1 14 0v2M16 4a4 4 0 0 1 0 7M18 14q4 1 4 7" />
+        </svg>
+      )
+    case 'review':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M5 4h14v12l-7 5-7-5zM8 11l3 3 5-6" />
+        </svg>
+      )
     case 'archive':
       return (
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -97,28 +139,14 @@ function NavIcon({ page }: NavIconProps): React.ReactElement {
           <path d="M8 15.5h5" />
         </svg>
       )
-    case 'search':
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <circle cx="10.5" cy="10.5" r="5.5" />
-          <path d="m15 15 4 4" />
-        </svg>
-      )
-    case 'report':
+    case 'complaint':
+    case 'logs':
       return (
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path d="M7 4.5h7l3 3v12H7z" />
           <path d="M14 4.5v3h3" />
           <path d="M9.5 13.5h5" />
           <path d="M9.5 16.5h4" />
-        </svg>
-      )
-    case 'exit-monitor':
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M5.5 19V6.5h8V19" />
-          <path d="M9.5 12h10" />
-          <path d="m16.5 9 3 3-3 3" />
         </svg>
       )
     case 'extensions':
@@ -137,22 +165,15 @@ function NavIcon({ page }: NavIconProps): React.ReactElement {
           <path d="M5.5 15.5v3h13v-3" />
         </svg>
       )
+    case 'timeout':
     case 'automation':
       return (
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path d="M13 4.5 7.5 13h4l-.5 6.5L16.5 11h-4z" />
         </svg>
       )
-    case 'agent-hub':
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <rect x="5" y="7" width="14" height="11" rx="3" />
-          <path d="M12 4.5V7" />
-          <circle cx="9.5" cy="12" r="1" />
-          <circle cx="14.5" cy="12" r="1" />
-          <path d="M9.5 15h5" />
-        </svg>
-      )
+    case 'push':
+      return <ExtensionNavIcon icon="message" />
     case 'api':
       return (
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -178,236 +199,76 @@ function NavIcon({ page }: NavIconProps): React.ReactElement {
   }
 }
 
-/** 发送能力探活间隔：轮询只为点亮导航红点，低频足够。 */
-const SEND_CAPABILITY_POLL_MS = 30 * 60 * 1000
-const formatUnreadCount = (count: number): string => (count > 99 ? '99+' : String(count))
-
 export function PrimaryNavigation({
   activePage,
   onPageChange,
-  pinnedExtensions: pinnedOverride,
-  notificationSummary: notificationOverride,
-  activePinnedExtensionId,
-  onOpenPinnedExtension
-}: PrimaryNavigationProps): React.ReactElement {
-  const [unreadExitCount, setUnreadExitCount] = React.useState(0)
-  const [sendUnavailable, setSendUnavailable] = React.useState(false)
-  const [loadedPinned, setLoadedPinned] = React.useState<PinnedExtensionNavItem[]>([])
-  const [loadedSummary, setLoadedSummary] = React.useState<ExtensionNotificationSummary>({
-    totalUnread: 0,
-    unpinnedUnread: 0,
-    unreadByExtension: {}
-  })
-
-  const pinnedExtensions = pinnedOverride ?? loadedPinned
-  const notificationSummary = notificationOverride ?? loadedSummary
-
+  notificationSummary
+}: PrimaryNavigationProps) {
+  const [unread, setUnread] = React.useState(0)
+  const [hidden, setHidden] = React.useState<AppPage[]>(getHiddenNavPages)
+  React.useEffect(() => subscribeNavHiddenChange(() => setHidden(getHiddenNavPages())), [])
   React.useEffect(() => {
-    if (pinnedOverride && notificationOverride) return
-    const api = typeof window !== 'undefined' ? window.api : undefined
-    if (!api) return
-    let disposed = false
-    const refreshExtensionNavState = (): void => {
-      if (!pinnedOverride && typeof api.listPinnedExtensionNav === 'function') {
-        void api
-          .listPinnedExtensionNav()
-          .then((items) => {
-            if (!disposed && Array.isArray(items)) setLoadedPinned(items)
-          })
-          .catch(() => undefined)
-      }
-      if (!notificationOverride && typeof api.getExtensionNotificationSummary === 'function') {
-        void api
-          .getExtensionNotificationSummary()
-          .then((summary) => {
-            if (!disposed && summary) setLoadedSummary(summary)
-          })
-          .catch(() => undefined)
-      }
-    }
-    refreshExtensionNavState()
-    const unsubscribe =
-      typeof api.onExtensionChanged === 'function'
-        ? api.onExtensionChanged(() => refreshExtensionNavState())
-        : null
-    return () => {
-      disposed = true
-      unsubscribe?.()
-    }
-  }, [pinnedOverride, notificationOverride])
-
-  React.useEffect(() => {
-    const api = typeof window !== 'undefined' ? window.api : undefined
-    if (!api || typeof api.getPersonalWechatSendCapability !== 'function') return
-    let disposed = false
-    const checkSendCapability = (): void => {
-      void api
-        .getPersonalWechatSendCapability()
-        .then((cap) => {
-          if (!disposed) setSendUnavailable(Boolean(cap && cap.ready === false))
+    if (notificationSummary) return
+    let alive = true
+    const refresh = () => {
+      void window.api
+        ?.getExtensionNotificationSummary?.()
+        .then((summary) => {
+          if (alive) setUnread(summary.unreadByExtension['com.example.smart-monitor'] || 0)
         })
         .catch(() => undefined)
     }
-    checkSendCapability()
-    const timer = window.setInterval(checkSendCapability, SEND_CAPABILITY_POLL_MS)
-    const onVisibilityChange = (): void => {
-      if (!document.hidden) checkSendCapability()
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
+    refresh()
+    const unsubscribe = window.api?.onExtensionChanged?.(refresh)
     return () => {
-      disposed = true
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-    }
-  }, [activePage])
-
-  React.useEffect(() => {
-    const api = typeof window !== 'undefined' ? window.api : undefined
-    if (!api || typeof api.getGroupExitMonitorState !== 'function') return
-    let disposed = false
-    const update = (state: GroupExitMonitorState): void => {
-      if (disposed) return
-      setUnreadExitCount(activePage === 'exit-monitor' ? 0 : state.unreadCount)
-    }
-    void api
-      .getGroupExitMonitorState()
-      .then(update)
-      .catch(() => undefined)
-    const unsubscribe =
-      typeof api.onGroupExitMonitorState === 'function' ? api.onGroupExitMonitorState(update) : null
-    return () => {
-      disposed = true
+      alive = false
       unsubscribe?.()
     }
-  }, [activePage])
-
-  React.useEffect(() => {
-    if (activePage !== 'exit-monitor') return
-    const api = typeof window !== 'undefined' ? window.api : undefined
-    if (!api || typeof api.markGroupExitMonitorRead !== 'function') return
-    setUnreadExitCount(0)
-    void api.markGroupExitMonitorRead().catch(() => undefined)
-  }, [activePage])
-
-  const coreItems = PRIMARY_NAV_ITEMS.filter((item) =>
-    ['archive', 'search', 'report', 'exit-monitor'].includes(item.id)
-  )
-  const toolItems = PRIMARY_NAV_ITEMS.filter((item) =>
-    ['automation', 'extensions', 'agent-hub', 'export', 'api'].includes(item.id)
-  )
-  const settingsItem = PRIMARY_NAV_ITEMS.find((item) => item.id === 'settings')
-
-  const renderBuiltInItem = (item: (typeof PRIMARY_NAV_ITEMS)[number]): React.ReactElement => {
-    const unpinnedUnread = item.id === 'extensions' ? notificationSummary.unpinnedUnread : 0
-    const titleParts = [item.label]
-    if (item.id === 'extensions' && sendUnavailable) titleParts.push('当前暂无发送能力')
-    if (unpinnedUnread > 0) titleParts.push(`${unpinnedUnread} 条未读扩展通知`)
-    return (
-      <button
-        key={item.id}
-        type="button"
-        className={`primary-nav-item ${!activePinnedExtensionId && activePage === item.id ? 'active' : ''}`}
-        onClick={() => onPageChange(item.id)}
-        title={titleParts.join(' · ')}
-      >
-        <span className="primary-nav-mark" aria-hidden>
-          <NavIcon page={item.id} />
-        </span>
-        <span className="primary-nav-label">{item.label}</span>
-        {(item.id === 'exit-monitor' && unreadExitCount > 0) ||
-        (item.id === 'extensions' && (sendUnavailable || unpinnedUnread > 0)) ? (
-          <span className="primary-nav-item-badges">
-            {item.id === 'exit-monitor' && unreadExitCount > 0 && (
-              <span
-                className="primary-nav-badge"
-                data-overflow={unreadExitCount > 99 || undefined}
-                data-wide={unreadExitCount > 9 || undefined}
-              >
-                {formatUnreadCount(unreadExitCount)}
-              </span>
-            )}
-            {item.id === 'extensions' && sendUnavailable && (
-              <span
-                className="primary-nav-badge primary-nav-badge-warn"
-                data-badge-kind="send-warning"
-                title="当前暂无发送能力"
-              >
-                !
-              </span>
-            )}
-            {unpinnedUnread > 0 && (
-              <span
-                className="primary-nav-badge primary-nav-badge-notification"
-                data-badge-kind="extension-unread"
-                data-overflow={unpinnedUnread > 99 || undefined}
-                data-wide={unpinnedUnread > 9 || undefined}
-                title={`未固定扩展有 ${unpinnedUnread} 条未读通知`}
-              >
-                {formatUnreadCount(unpinnedUnread)}
-              </span>
-            )}
-          </span>
-        ) : null}
-      </button>
-    )
-  }
-
+  }, [notificationSummary])
+  const count = notificationSummary?.unreadByExtension['com.example.smart-monitor'] ?? unread
   return (
-    <nav className="primary-navigation" aria-label="一级导航">
-      <div className="primary-nav-group">
-        <span className="primary-nav-group-label">工作区</span>
-        {coreItems.map(renderBuiltInItem)}
-      </div>
-      <div className="primary-nav-group">
-        <span className="primary-nav-group-label">工具</span>
-        {toolItems.map(renderBuiltInItem)}
-      </div>
-      {pinnedExtensions.length > 0 && (
-        <div className="primary-nav-group primary-nav-pinned-group">
-          <span className="primary-nav-group-label">已固定扩展</span>
-          {pinnedExtensions.map((item) => {
-            const isActive = activePinnedExtensionId === item.extensionId
-            const unread = notificationSummary.unreadByExtension[item.extensionId] ?? 0
-            return (
+    <nav className="primary-navigation business-nav" aria-label="一级导航">
+      {NAV_SECTIONS.map((section) => {
+        const items = section.items.filter((item) => !hidden.includes(item.id))
+        if (!items.length) return null
+        return (
+          <div
+            key={section.label}
+            className="primary-nav-group"
+            role="group"
+            aria-label={section.label}
+          >
+            <span className="primary-nav-group-label">{section.label}</span>
+            {items.map((item) => (
               <button
-                key={`ext:${item.extensionId}`}
                 type="button"
-                data-pinned-extension-id={item.extensionId}
-                className={`primary-nav-item primary-nav-item-pinned ${isActive ? 'active' : ''}`}
-                onClick={() => onOpenPinnedExtension?.(item)}
-                title={
-                  unread > 0
-                    ? `${item.label}（${unread} 条未读通知）`
-                    : `${item.label}（已固定扩展）`
-                }
-                aria-label={unread > 0 ? `${item.label}，${unread} 条未读通知` : item.label}
+                key={item.id}
+                title={item.label}
+                aria-label={item.label}
+                aria-current={activePage === item.id ? 'page' : undefined}
+                className={'primary-nav-item' + (activePage === item.id ? ' active' : '')}
+                onClick={() => onPageChange(item.id)}
               >
                 <span className="primary-nav-mark" aria-hidden>
-                  <ExtensionNavIcon icon={item.icon} />
+                  <NavIcon page={item.id} />
                 </span>
                 <span className="primary-nav-label">{item.label}</span>
-                {unread > 0 && (
+                {item.id === 'important' && count > 0 && (
                   <span className="primary-nav-item-badges">
                     <span
                       className="primary-nav-badge primary-nav-badge-notification"
-                      data-badge-kind="pinned-unread"
-                      data-overflow={unread > 99 || undefined}
-                      data-wide={unread > 9 || undefined}
+                      data-badge-kind="important-unread"
+                      title={count + ' 条未读通知'}
                     >
-                      {formatUnreadCount(unread)}
+                      {count > 99 ? '99+' : count}
                     </span>
                   </span>
                 )}
               </button>
-            )
-          })}
-        </div>
-      )}
-      {settingsItem && (
-        <div className="primary-nav-group primary-nav-settings-group">
-          {renderBuiltInItem(settingsItem)}
-        </div>
-      )}
+            ))}
+          </div>
+        )
+      })}
     </nav>
   )
 }

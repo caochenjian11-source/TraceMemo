@@ -30,10 +30,10 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.removeSync(root)
 })
 
-/** 当前 keyword-bot 版本，从 manifest 读，避免升版本后断言失效。 */
+/** 当前 smart-monitor 版本，从 manifest 读，避免升版本后断言失效。 */
 function keywordBotVersion(): string {
   const raw = fs.readJsonSync(
-    path.join(process.cwd(), 'examples/extensions/keyword-bot/manifest.json')
+    path.join(process.cwd(), 'examples/extensions/smart-monitor/manifest.json')
   )
   return String(raw.version)
 }
@@ -60,12 +60,7 @@ describe('官方模板构建', () => {
     const result = buildTemplates({ sourceRoot, outputDir, lockFile })
 
     expect(result.templates.map((item) => item.templateId).sort()).toEqual([
-      'douyin-sender',
-      'group-chat-bot',
-      'keyword-bot',
-      'morning-digest',
-      'smart-monitor',
-      'video-api-bot'
+      'smart-monitor'
     ])
     const index = fs.readJsonSync(path.join(outputDir, 'index.json'))
     expect(index.version).toBe(1)
@@ -88,32 +83,32 @@ describe('官方模板构建', () => {
   it('私有脚本与缓存文件不会进入发布包', async () => {
     const { sourceRoot, lockFile } = stageExamples()
     // 模拟开发者本机存在被 gitignore 的私有脚本与缓存。
-    const privateScript = path.join(sourceRoot, 'douyin-sender/scripts/douyin.py')
+    const privateScript = path.join(sourceRoot, 'smart-monitor/scripts/parser.py')
     fs.ensureDirSync(path.dirname(privateScript))
     fs.writeFileSync(privateScript, '# private')
-    fs.ensureDirSync(path.join(sourceRoot, 'douyin-sender/scripts/__pycache__'))
-    fs.writeFileSync(path.join(sourceRoot, 'douyin-sender/scripts/__pycache__/x.pyc'), 'x')
-    fs.writeFileSync(path.join(sourceRoot, 'keyword-bot/.DS_Store'), 'x')
+    fs.ensureDirSync(path.join(sourceRoot, 'smart-monitor/scripts/__pycache__'))
+    fs.writeFileSync(path.join(sourceRoot, 'smart-monitor/scripts/__pycache__/x.pyc'), 'x')
+    fs.writeFileSync(path.join(sourceRoot, 'smart-monitor/.DS_Store'), 'x')
 
     const outputDir = path.join(tempRoot(), 'out')
     const result = buildTemplates({ sourceRoot, outputDir, lockFile })
     const zipPath = path.join(
       outputDir,
-      result.templates.find((item) => item.templateId === 'douyin-sender')!.file
+      result.templates.find((item) => item.templateId === 'smart-monitor')!.file
     )
     const archive = await Open.file(zipPath)
     const names = archive.files.map((file) => file.path)
-    expect(names).not.toContain('scripts/douyin.py')
+    expect(names).not.toContain('scripts/parser.py')
     expect(names.some((name) => name.includes('__pycache__'))).toBe(false)
 
-    const keywordFile = result.templates.find((item) => item.templateId === 'keyword-bot')!.file
+    const keywordFile = result.templates.find((item) => item.templateId === 'smart-monitor')!.file
     const keyword = await Open.file(path.join(outputDir, keywordFile))
     expect(keyword.files.map((file) => file.path)).not.toContain('.DS_Store')
   })
 
   it('入口文件缺失时构建失败', () => {
     const { sourceRoot, lockFile } = stageExamples()
-    fs.removeSync(path.join(sourceRoot, 'keyword-bot/background/index.js'))
+    fs.removeSync(path.join(sourceRoot, 'smart-monitor/background/index.js'))
     expect(() =>
       buildTemplates({ sourceRoot, outputDir: path.join(tempRoot(), 'out'), lockFile })
     ).toThrowError(/入口|不存在/)
@@ -125,7 +120,7 @@ describe('官方模板构建', () => {
     buildTemplates({ sourceRoot, outputDir, lockFile })
 
     // 改动内容但不升版本。
-    const manifestPath = path.join(sourceRoot, 'keyword-bot/manifest.json')
+    const manifestPath = path.join(sourceRoot, 'smart-monitor/manifest.json')
     const manifest = fs.readJsonSync(manifestPath)
     fs.writeJsonSync(manifestPath, { ...manifest, description: '改了一句话' })
     expect(() => buildTemplates({ sourceRoot, outputDir, lockFile })).toThrowError(/内容已变化/)
@@ -148,23 +143,23 @@ describe('官方模板构建', () => {
     const installer = new ExtensionInstaller({ paths, registry })
 
     const version = keywordBotVersion()
-    const zipPath = path.join(outputDir, `keyword-bot-${version}.zip`)
+    const zipPath = path.join(outputDir, `smart-monitor-${version}.zip`)
     const outcome = await installer.installFromPackage(zipPath, {
-      appVersion: '2.6.0',
+      appVersion: '2.7.3',
       source: 'template',
-      template: { id: 'keyword-bot', version }
+      template: { id: 'smart-monitor', version }
     })
 
-    expect(outcome.manifest.id).toBe('com.example.keyword-bot')
+    expect(outcome.manifest.id).toBe('com.example.smart-monitor')
     expect(outcome.upgraded).toBe(false)
-    const record = registry.get('com.example.keyword-bot')
+    const record = registry.get('com.example.smart-monitor')
     expect(record?.source).toBe('template')
-    expect(record?.templateId).toBe('keyword-bot')
+    expect(record?.templateId).toBe('smart-monitor')
     expect(record?.templateVersion).toBe(version)
     // 安装不等于启用。
     expect(record?.enabled).toBe(false)
     expect(
-      fs.existsSync(path.join(paths.installDir('com.example.keyword-bot'), 'ui/index.html'))
+      fs.existsSync(path.join(paths.installDir('com.example.smart-monitor'), 'ui/index.html'))
     ).toBe(true)
   })
 })

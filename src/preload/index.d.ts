@@ -142,7 +142,6 @@ import type {
   PersonalWechatVoiceEncodingEnvironmentResult
 } from '../shared/personal-wechat-voice-runtime'
 import type { AppLogEntry } from '../shared/app-log'
-import type { GroupExitMonitorEvent, GroupExitMonitorState } from '../shared/group-exit-monitor'
 import type {
   AutomationExecution,
   AutomationRule,
@@ -371,19 +370,6 @@ declare global {
         }[]
       } | null>
       getGroupMemberStats: (request: GroupMemberStatsQuery) => Promise<GroupMemberStatsResult>
-      getGroupExitMonitorState: () => Promise<GroupExitMonitorState>
-      listGroupExitMonitorEvents: (query?: {
-        roomId?: string
-        sinceMs?: number
-        untilMs?: number
-        limit?: number
-      }) => Promise<GroupExitMonitorEvent[]>
-      setGroupExitMonitorEnabled: (enabled: boolean) => Promise<GroupExitMonitorState>
-      /** 保存**监控范围**。通知配置已迁到「自动化 → 退群通知」。 */
-      setGroupExitMonitorGroups: (roomIds: string[]) => Promise<GroupExitMonitorState>
-      checkGroupExitMonitorNow: () => Promise<GroupExitMonitorState>
-      clearGroupExitMonitorEvents: () => Promise<GroupExitMonitorState>
-      markGroupExitMonitorRead: (readAt?: number) => Promise<GroupExitMonitorState>
       listWechatActionLogs: () => Promise<ActionLogEntry[]>
       getAutomationStatus: () => Promise<AutomationStatusSummary>
       listAutomationRules: () => Promise<AutomationRule[]>
@@ -397,8 +383,6 @@ declare global {
       listAutomationExecutions: (query?: { limit?: number }) => Promise<AutomationExecution[]>
       clearAutomationExecutions: () => Promise<boolean>
       listAutomationGroups: () => Promise<Array<{ id: string; name: string }>>
-      /** 保存「退群通知」规则（singleton upsert）。 */
-      saveLeaveNotificationRule: (draft: AutomationRuleDraft) => Promise<AutomationRule>
       /** 「指定好友」的可选项；已在 main 侧过滤掉群聊 / 公众号 / 文件传输助手 / 自己。 */
       listSendableContacts: () => Promise<Array<{ id: string; name: string }>>
       /**
@@ -419,7 +403,6 @@ declare global {
         name: MsgInsertSwitchName,
         enabled: boolean
       ) => Promise<MsgInsertApplyResult>
-      onGroupExitMonitorState: (callback: (state: GroupExitMonitorState) => void) => () => void
       search: (keyword: string) => Promise<string | null>
       searchKnowledge: (request: KnowledgeSearchIpcRequest) => Promise<KnowledgeSearchIpcResult>
       runAiSearch: (request: AiSearchPipelineRequest) => Promise<AiSearchPipelineResult>
@@ -445,6 +428,8 @@ declare global {
       onConversationMessageCounts: (
         callback: (entries: ConversationMessageCountEntry[]) => void
       ) => () => void
+      aiRoles: (input?: import('../shared/ai-roles').RoleConfig) => Promise<import('../shared/ai-roles').RoleConfig>
+      analyzeComplaint: (text: string) => Promise<{success:boolean;data?:string;error?:string}>
       aiChat: (
         messages: { role: string; content: string }[],
         options?: AIChatRequestOptions
@@ -504,7 +489,7 @@ declare global {
       openVoiceModelDirectory: () => Promise<{ success: boolean; error?: string }>
       recognizeVoice: (
         reference: VoiceMessageReference,
-        options?: { force?: boolean }
+        options?: { force?: boolean; priority?: 'interactive' | 'background' }
       ) => Promise<VoiceRecognitionResult>
       getVoiceTranscriptSnapshot: (
         reference: VoiceMessageReference
@@ -580,6 +565,16 @@ declare global {
       selectExportDirectory: () => Promise<{ canceled: boolean; path?: string }>
       cancelExport: (jobId: string) => Promise<{ success: boolean }>
       revealExport: (path: string) => Promise<{ success: boolean; error?: string }>
+      serviceDesk: import('../shared/service-desk').DeskApi
+      complaintDigest: import('../shared/complaint-digest').DigestApi
+      pushCenter: import('../shared/push-center').PushApi
+      wecomBot: import('../shared/wecom-bot').BotApi
+      exportGroupBook: (
+        req: import('../shared/group-book').GroupBookRequest
+      ) => Promise<import('../shared/group-book').GroupBookResult>
+      onGroupBookProgress: (
+        cb: (p: import('../shared/group-book').GroupBookProgress) => void
+      ) => () => void
       onExportProgress: (callback: (progress: ExportJobProgress) => void) => () => void
       exportGroupReport: (request: GroupReportExportRequest) => Promise<GroupReportExportResult>
       exportGroupReportSnapshot: (

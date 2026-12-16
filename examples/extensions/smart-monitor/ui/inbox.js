@@ -24,6 +24,22 @@
     }
   }
 
+  function messageTitle(item) {
+    const content = item.title || item.summary || item.text || item.ocrText || item.transcript
+    if (!content) return C.TYPE_LABELS[item.type] || '重要消息'
+    return content.length > 72 ? content.slice(0, 72) + '…' : content
+  }
+
+  function locateButton(id) {
+    return C.el('button', {
+      type: 'button', class: 'btn primary sm',
+      onclick(event) {
+        event.stopPropagation()
+        window.parent.postMessage({ type: 'review:open-important-message', id }, '*')
+      }
+    }, '查看原消息')
+  }
+
   function renderItem(item, config) {
     const node = C.el(
       'div',
@@ -37,7 +53,7 @@
       C.el(
         'div',
         {},
-        C.el('div', { class: 'item-title' }, item.title || item.summary || '（无标题）'),
+        C.el('div', { class: 'item-title' }, messageTitle(item)),
         C.el('div', { class: 'item-summary', text: item.summary && item.title ? item.summary : '' }),
         C.el(
           'div',
@@ -48,13 +64,14 @@
         ),
         C.el('div', { class: 'chips', style: 'margin-top:6px' }, item.ruleNames.map((name) => C.el('span', { class: 'chip', text: name })))
       ),
-      C.el('div', {}, item.status === 'done' ? C.el('span', { class: 'badge success', text: '已处理' }) : item.status === 'ignored' ? C.el('span', { class: 'badge', text: '已忽略' }) : null)
+      C.el('div', { class: 'item-actions' }, locateButton(item.id), item.status === 'done' ? C.el('span', { class: 'badge success', text: '已处理' }) : item.status === 'ignored' ? C.el('span', { class: 'badge', text: '已忽略' }) : null)
     )
     const open = () => {
       void openDetail(item.id, config)
     }
     node.addEventListener('click', open)
     node.addEventListener('keydown', (event) => {
+      if (event.target !== node) return
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
         open()
@@ -129,6 +146,7 @@
     )
     statusSelect.value = record.status
     const actions = C.el('div', { class: 'btn-row' })
+    actions.append(locateButton(record.id))
     if (!record.read) {
       actions.append(C.el('button', { type: 'button', class: 'btn primary', onclick: () => void markRead(record.id, config, close) }, '标记已读'))
     }
@@ -139,11 +157,11 @@
       C.el('button', { type: 'button', class: 'btn danger', onclick: () => void removeRecord(record.id, config, close) }, '删除'),
       C.el('button', { type: 'button', class: 'btn ghost', onclick: close }, '关闭')
     )
-    drawer.append(
+    C.append(drawer, [
       C.el(
         'div',
         { class: 'drawer-header' },
-        C.el('div', {}, C.el('span', { class: `badge ${record.level}`, text: C.LEVEL_LABELS[record.level] || record.level }), ' ', record.title || '（无标题）'),
+        C.el('div', {}, C.el('span', { class: `badge ${record.level}`, text: C.LEVEL_LABELS[record.level] || record.level }), ' ', messageTitle(record)),
         C.el('button', { type: 'button', class: 'btn ghost sm', onclick: close, 'aria-label': '关闭详情' }, '×')
       ),
       C.el(
@@ -166,9 +184,8 @@
       textBlock('AI 判断原因', record.reason),
       record.summary ? C.el('section', { class: 'section' }, C.el('div', { class: 'section-title', text: 'AI 摘要' }), C.el('div', { class: 'text-block', text: record.summary })) : null,
       record.previewUrl ? C.el('img', { class: 'preview-image', src: record.previewUrl, alt: '消息图片预览' }) : null,
-      C.el('section', { class: 'section' }, actions),
-      C.el('p', { class: 'hint', style: 'margin-top:8px' }, '宿主未提供定位原消息的接口，这里只能展示扩展保存的内容。')
-    )
+      C.el('section', { class: 'section' }, actions)
+    ])
   }
 
   function renderHit(hit) {

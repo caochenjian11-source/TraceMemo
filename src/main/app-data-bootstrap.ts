@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import path from 'path'
+import { existsSync, readFileSync } from 'node:fs'
 import { getUserDataRoots, LEGACY_USER_DATA_NAME, TRACE_MEMO_RUNTIME_NAME } from './app-data-paths'
 
 export const LEGACY_MIGRATION_HELPER_ENV = 'TRACEMEMO_LEGACY_MIGRATION_HELPER'
@@ -17,7 +18,18 @@ const runtimeName =
   isLegacyMigrationHelper ? legacyRuntimeName : TRACE_MEMO_RUNTIME_NAME
 app.setName(runtimeName)
 
-const isolatedUserData = process.env['WXE_USER_DATA']
+// Keep source launches on the same local profile, without bundling a machine-specific path.
+function localProfile(): string | undefined {
+  if (app.isPackaged || isLegacyMigrationHelper) return
+  const file = path.join(app.getAppPath(), '.ai-local', 'user-data.txt')
+  if (!existsSync(file)) return
+  const value = readFileSync(file, 'utf8').trim()
+  if (!path.isAbsolute(value) || !existsSync(value)) {
+    throw new Error('请检查 .ai-local/user-data.txt 中的本机数据目录')
+  }
+  return value
+}
+const isolatedUserData = process.env['WXE_USER_DATA']?.trim() || localProfile()
 const isUserDataIsolated = !isLegacyMigrationHelper && Boolean(isolatedUserData?.trim())
 const roots = getUserDataRoots(app.getPath('appData'))
 const helperUserData = process.env[LEGACY_MIGRATION_USER_DATA_ENV]

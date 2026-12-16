@@ -9,7 +9,7 @@ import {
 import { Switch, Spinner, useToast } from '../../components/ui'
 
 /**
- * 「微信消息插入开关」—— 自动化页右上角的两个开关。
+ * 「微信消息插入开关」—— 自动化页右上角的防撤回开关。
  *
  * 分工：
  *   开关值存在 native 侧（每个消息分片 `_tm_config` 表），真正干活的是挂在
@@ -122,7 +122,8 @@ export function MessageInsertSwitches(): React.JSX.Element {
   /** 把结果里的失败原因翻成人话；native code 只进日志。 */
   const humanize = React.useCallback((result: MsgInsertApplyResult): string => {
     const status = result.status
-    if (result.errorCode === 'HELPER_NOT_FOUND') return '缺少发送能力组件，请重新安装或更新 TraceMemo'
+    if (result.errorCode === 'HELPER_NOT_FOUND')
+      return '缺少发送能力组件，请重新安装或更新 TraceMemo'
     if (result.errorCode === 'DATABASE_UNAVAILABLE') return '微信数据库未连接'
     if (result.errorCode === 'NO_TARGET_ROOMS') return '没有可作用的目标会话'
     if (status && status.failedShards > 0) {
@@ -220,7 +221,11 @@ export function MessageInsertSwitches(): React.JSX.Element {
 
   return (
     <div className="automation-msg-insert-switches" title={capabilityNotice ?? undefined}>
-      {capabilityNotice ? <p className="automation-notice warning" role="status">{capabilityNotice}</p> : null}
+      {capabilityNotice ? (
+        <p className="automation-notice warning" role="status">
+          {capabilityNotice}
+        </p>
+      ) : null}
       {loading ? <Spinner /> : null}
       {MSG_INSERT_SWITCH_LABELS.map(({ name, label, hint }) => {
         const status: MsgInsertSwitchStatus | undefined = snapshot?.switches?.[name]
@@ -235,12 +240,6 @@ export function MessageInsertSwitches(): React.JSX.Element {
           status?.desiredEnabled === true &&
           status.totalInstallableRooms > 0 &&
           status.readyInstallableRooms < status.totalInstallableRooms
-        /* 内部口径（roomsWithoutTable 之类的「暂无消息表」计数）不面向普通用户，
-         * 只留在诊断/tooltip 里，不上主界面。 */
-        const scopeHint =
-          status?.mode === 'event' && (status.monitoredRoomCount || 0) > 0
-            ? `覆盖全部群聊（${status.monitoredRoomCount} 个）`
-            : null
         return (
           /* 刻意用 span 而不是 label：<label> 会把点击转发给里面的 Switch，
              于是「点文字」也会切换开关。写微信库的开关不该这么容易被误触。 */
@@ -271,11 +270,6 @@ export function MessageInsertSwitches(): React.JSX.Element {
               >
                 {partial ? '⚠ ' : ''}
                 {status.readyInstallableRooms} / {status.totalInstallableRooms} 已启用
-              </span>
-            ) : null}
-            {scopeHint ? (
-              <span className="automation-msg-insert-switch-scope" title="覆盖范围，不是规则覆盖率">
-                {scopeHint}
               </span>
             ) : null}
           </span>

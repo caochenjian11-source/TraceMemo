@@ -113,7 +113,7 @@ describe('message insert shard catalog', () => {
   it('preserves the rule coverage calculation across shards', () => {
     const { client } = fixture()
 
-    const snapshot = readMsgInsertSwitches({ client, monitoredRoomIds: [] })
+    const snapshot = readMsgInsertSwitches({ client })
     expect(snapshot.success).toBe(true)
     expect(snapshot.switches.recall_notice).toMatchObject({
       desiredEnabled: true,

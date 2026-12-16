@@ -15,7 +15,7 @@ describe('PrimaryNavigation', () => {
       expect(screen.getAllByRole('button', { name: item.label })).toHaveLength(1)
     }
 
-    await userEvent.click(screen.getByRole('button', { name: '设置' }))
+    await userEvent.click(screen.getByRole('button', { name: '系统设置' }))
     expect(onPageChange).toHaveBeenCalledWith('settings')
   })
 })

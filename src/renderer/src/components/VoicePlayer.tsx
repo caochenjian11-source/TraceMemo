@@ -8,6 +8,8 @@ interface VoicePlayerProps {
   createTime: number
   svrId?: string | number
   duration?: number
+  autoTranscribe?: boolean
+  initialTranscript?: string
 }
 
 let globalCurrentAudio: HTMLAudioElement | null = null
@@ -18,7 +20,9 @@ export function VoicePlayer({
   localId,
   createTime,
   svrId,
-  duration
+  duration,
+  autoTranscribe = false,
+  initialTranscript
 }: VoicePlayerProps): JSX.Element {
   const [isPlaying, setIsPlaying] = useState(false)
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
@@ -27,7 +31,9 @@ export function VoicePlayer({
   const [audioDuration, setAudioDuration] = useState<number | undefined>(duration)
   const [modelStatus, setModelStatus] = useState<VoiceModelStatus | null>(null)
   const [transcribing, setTranscribing] = useState(false)
-  const [transcript, setTranscript] = useState<string | null>(null)
+  const [transcript, setTranscript] = useState<string | null>(initialTranscript?.trim() || null)
+  const container = useRef<HTMLDivElement>(null)
+  const manual = useRef(false)
   const [transcriptError, setTranscriptError] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const objectUrlRef = useRef<string | null>(null)
@@ -69,29 +75,32 @@ export function VoicePlayer({
     [stopCurrentAndPlay]
   )
 
-  const createAudio = useCallback((blobUrl: string): HTMLAudioElement => {
-    const audio = new Audio()
-    audio.preload = 'auto'
-    audio.src = blobUrl
-    // Silk 解码出来的时长比微信的 length 系统性偏短（实测少 20–279ms），
-    // 用它覆盖会把刚补回来的精度又弄丢：有原生时长时一律不覆盖，没有才回退。
-    const useDecodedDuration = () => {
-      if (duration !== undefined) return
-      if (Number.isFinite(audio.duration)) setAudioDuration(audio.duration)
-    }
-    audio.onloadedmetadata = useDecodedDuration
-    audio.ontimeupdate = useDecodedDuration
-    audio.onended = () => {
-      setIsPlaying(false)
-      if (globalCurrentAudio === audio) {
-        globalCurrentAudio = null
-        globalStopCallback = null
+  const createAudio = useCallback(
+    (blobUrl: string): HTMLAudioElement => {
+      const audio = new Audio()
+      audio.preload = 'auto'
+      audio.src = blobUrl
+      // Silk 解码出来的时长比微信的 length 系统性偏短（实测少 20–279ms），
+      // 用它覆盖会把刚补回来的精度又弄丢：有原生时长时一律不覆盖，没有才回退。
+      const useDecodedDuration = () => {
+        if (duration !== undefined) return
+        if (Number.isFinite(audio.duration)) setAudioDuration(audio.duration)
       }
-    }
-    audioRef.current = audio
-    objectUrlRef.current = blobUrl
-    return audio
-  }, [duration])
+      audio.onloadedmetadata = useDecodedDuration
+      audio.ontimeupdate = useDecodedDuration
+      audio.onended = () => {
+        setIsPlaying(false)
+        if (globalCurrentAudio === audio) {
+          globalCurrentAudio = null
+          globalStopCallback = null
+        }
+      }
+      audioRef.current = audio
+      objectUrlRef.current = blobUrl
+      return audio
+    },
+    [duration]
+  )
 
   const handlePlayPause = useCallback(async () => {
     if (loading) return
@@ -155,16 +164,75 @@ export function VoicePlayer({
     }
   }, [])
 
+  useEffect(() => {
+    if (!autoTranscribe || !sessionId || !createTime || manual.current) return
+    if (initialTranscript?.trim()) {
+      setTranscribing(false)
+      setTranscriptError(null)
+      setModelStatus(null)
+      setTranscript(initialTranscript.trim())
+      return
+    }
+    let disposed = false
+    let started = false
+    const active = (): boolean => !disposed && !manual.current
+    async function start(): Promise<void> {
+      if (!active() || started) return
+      started = true
+      try {
+        const cached = await window.api.getVoiceTranscriptSnapshot(voiceReference)
+        if (!active()) return
+        if (cached.transcript?.trim()) {
+          setTranscript(cached.transcript.trim())
+          return
+        }
+        const status = await window.api.getVoiceModelStatus()
+        if (!active()) return
+        setModelStatus(status)
+        if (status.state !== 'ready') return
+        setTranscribing(true)
+        const result = await window.api.recognizeVoice(voiceReference, { priority: 'background' })
+        if (!active()) return
+        if (result.success && result.transcript?.trim()) {
+          setTranscript(result.transcript.trim())
+          setTranscriptError(null)
+        } else if (result.code !== 'CANCELLED') {
+          setTranscriptError(result.error || '未识别出文字，可点击转文字重试')
+        }
+      } catch {
+        if (active()) setTranscriptError('自动识别失败，可点击转文字重试')
+      } finally {
+        if (active()) setTranscribing(false)
+      }
+    }
+    let observer: IntersectionObserver | undefined
+    if (typeof IntersectionObserver === 'undefined' || !container.current) {
+      void start()
+    } else {
+      observer = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          observer?.disconnect()
+          void start()
+        }
+      })
+      observer.observe(container.current)
+    }
+    return () => {
+      disposed = true
+      observer?.disconnect()
+    }
+  }, [autoTranscribe, createTime, sessionId, voiceReference, initialTranscript])
+
   const handleTranscribe = useCallback(
     async (event: ReactMouseEvent<HTMLButtonElement>) => {
       event.stopPropagation()
+      manual.current = true
       setTranscriptError(null)
-      const status = await window.api.getVoiceModelStatus()
-      setModelStatus(status)
-      if (status.state !== 'ready') return
-
       setTranscribing(true)
       try {
+        const status = await window.api.getVoiceModelStatus()
+        setModelStatus(status)
+        if (status.state !== 'ready') return
         // 用户主动触发：跳过身份级缓存，重新取音频（音频级缓存仍生效）。
         const result = await window.api.recognizeVoice(voiceReference, { force: true })
         if (result.success) {
@@ -216,7 +284,7 @@ export function VoicePlayer({
   }
 
   return (
-    <div className="voice-player">
+    <div className="voice-player" ref={container}>
       <div
         className={`voice-message ${loading ? 'voice-loading' : ''} ${error && !audioUrl ? 'voice-error' : ''}`}
         onClick={handlePlayPause}
@@ -262,7 +330,11 @@ export function VoicePlayer({
         </div>
       )}
       {transcribing && <div className="voice-transcript-status">正在识别...</div>}
-      {transcript && <div className="voice-transcript">{transcript}</div>}
+      {transcript && (
+        <div className="voice-transcript" aria-label="语音转文字" aria-live="polite">
+          {transcript}
+        </div>
+      )}
       {transcriptError && <div className="voice-transcript-error">{transcriptError}</div>}
     </div>
   )

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../src/renderer/src/components/ui'
 import { ExtensionWorkspace } from '../../src/renderer/src/features/extensions/ExtensionWorkspace'
@@ -105,17 +105,28 @@ describe('扩展中心深链', () => {
     vi.clearAllMocks()
   })
 
-  it('模板深链进入官方模板视图并展开该模板', async () => {
+  it('深链进入浏览扩展并展开对应详情', async () => {
     setup([])
     const onConsume = vi.fn()
     renderWorkspace({ deepLink: { templateId: 'keyword-bot' }, onConsumeDeepLink: onConsume })
 
     await waitFor(() => {
-      expect(screen.getByText('关键词回复机器人')).toBeTruthy()
+      expect(screen.getByRole('button', { name: '收起详情' })).toBeTruthy()
     })
     // 展开态会显示「收起详情」，说明定位生效。
     expect(screen.getByRole('button', { name: '收起详情' })).toBeTruthy()
     expect(onConsume).toHaveBeenCalled()
+  })
+
+  it('直接在浏览中选择可安装扩展，切回已安装项目时恢复配置面板', async () => {
+    setup([extension({ id: 'com.example.demo', name: '测试工具' })])
+    renderWorkspace({})
+    fireEvent.click(await screen.findByRole('option', { name: /关键词回复机器人/ }))
+    expect(screen.queryByText(/官方模板/)).toBeNull()
+    expect(screen.getByRole('button', { name: '安装' })).toBeTruthy()
+    expect(window.api.installExtensionTemplate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('option', { name: /测试工具/ }))
+    expect(screen.getByText('com.example.demo')).toBeTruthy()
   })
 
   it('扩展深链选中对应扩展详情', async () => {

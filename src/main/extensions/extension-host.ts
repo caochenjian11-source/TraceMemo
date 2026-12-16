@@ -245,14 +245,6 @@ export class ExtensionHost {
   private activationWaiter: ActivationWaiter | null = null
   private restartTimer: ReturnType<typeof setTimeout> | null = null
   private readonly pendingActions = new Map<string, PendingAction>()
-  private readonly testHandlers = new Map<
-    string,
-    {
-      resolve: (value: unknown) => void
-      reject: (error: Error) => void
-      timer: ReturnType<typeof setTimeout>
-    }
-  >()
   private readonly actions = new Map<string, RegisteredAction>()
   private readonly pendingPageRequests = new Map<
     string,
@@ -339,44 +331,6 @@ export class ExtensionHost {
     })
   }
 
-  async testSend(params: Record<string, unknown>): Promise<unknown> {
-    return this.runTestMessage('test-send', params)
-  }
-
-  private async runTestMessage(
-    type: 'test-send',
-    params: Record<string, unknown>
-  ): Promise<unknown> {
-    if (this.state.state !== 'active' || !this.child) {
-      throw new ExtensionError('EXTENSION_HOST_UNAVAILABLE')
-    }
-    const requestId = randomUUID()
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.testHandlers.delete(requestId)
-        reject(new ExtensionError('ACTION_TIMEOUT'))
-      }, 450_000)
-      this.testHandlers.set(requestId, { resolve, reject, timer })
-      try {
-        this.child?.send({
-          type,
-          version: EXTENSION_HOST_PROTOCOL_VERSION,
-          requestId,
-          params
-        })
-      } catch (error) {
-        clearTimeout(timer)
-        this.testHandlers.delete(requestId)
-        reject(
-          new ExtensionError(
-            'EXTENSION_HOST_UNAVAILABLE',
-            error instanceof Error ? error.message : '扩展进程不可用'
-          )
-        )
-      }
-    })
-  }
-
   /** 启动并等待 `activate` 握手完成。重复调用复用同一次启动。 */
   async start(): Promise<void> {
     if (this.state.state === 'active') return
@@ -399,7 +353,6 @@ export class ExtensionHost {
     this.child = null
     this.settleActivation(new ExtensionError('EXTENSION_HOST_UNAVAILABLE', '扩展已停止'))
     this.failPendingActions(new ExtensionError('EXTENSION_HOST_UNAVAILABLE', '扩展已停止'))
-    this.failPendingTests(new ExtensionError('EXTENSION_HOST_UNAVAILABLE', '扩展已停止'))
     this.failPendingPageRequests(new ExtensionError('EXTENSION_HOST_UNAVAILABLE', '扩展已停止'))
     this.actions.clear()
     if (!child) {
@@ -681,7 +634,6 @@ export class ExtensionHost {
     this.failPendingActions(
       new ExtensionError('EXTENSION_HOST_UNAVAILABLE', `扩展进程已退出（${code ?? 'unknown'}）`)
     )
-    this.failPendingTests(new ExtensionError('EXTENSION_HOST_UNAVAILABLE', '扩展进程已退出'))
     this.failPendingPageRequests(
       new ExtensionError('EXTENSION_HOST_UNAVAILABLE', `扩展进程已退出（${code ?? 'unknown'}）`)
     )
@@ -801,18 +753,6 @@ export class ExtensionHost {
           ...('reason' in message && typeof message.reason === 'string' ? { reason: message.reason } : {}),
           ...(message.ok ? {} : { error: message.error?.message || '路由请求失败' })
         })
-        return
-      }
-      case 'test-result': {
-        const pending = this.testHandlers.get(message.requestId)
-        if (!pending) return
-        clearTimeout(pending.timer)
-        this.testHandlers.delete(message.requestId)
-        if (message.ok) pending.resolve(message.result)
-        else
-          pending.reject(
-            new ExtensionError(message.error?.code || 'ACTION_FAILED', message.error?.message)
-          )
         return
       }
     }
@@ -1139,14 +1079,6 @@ export class ExtensionHost {
     for (const [requestId, pending] of this.pendingActions) {
       clearTimeout(pending.timer)
       this.pendingActions.delete(requestId)
-      pending.reject(error)
-    }
-  }
-
-  private failPendingTests(error: Error): void {
-    for (const [requestId, pending] of this.testHandlers) {
-      clearTimeout(pending.timer)
-      this.testHandlers.delete(requestId)
       pending.reject(error)
     }
   }

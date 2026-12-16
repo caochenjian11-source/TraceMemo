@@ -918,3 +918,49 @@ body {
     transition: none;
   }
 }
+
+.primary-nav-item-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.primary-navigation .primary-nav-badge {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font: 700 12px/1 Arial, sans-serif;
+  background: #ff2e38;
+  color: white;
+  font-variant-numeric: tabular-nums;
+}
+
+.primary-navigation .primary-nav-badge-warn {
+  background: #ff2e38;
+  min-width: 16px;
+  height: 16px;
+}
+
+.app-shell.is-navigation-compact .primary-nav-item-badges .primary-nav-badge.primary-nav-badge-notification {
+  min-width: 18px;
+  width: auto;
+  height: 18px;
+  font-size: 10px;
+  padding-inline: 3px;
+}
+@media (max-width: 1120px) {
+  .app-shell .primary-nav-item-badges .primary-nav-badge.primary-nav-badge-notification {
+    min-width: 18px;
+    width: auto;
+    height: 18px;
+    font-size: 10px;
+    padding-inline: 3px;
+  }
+}

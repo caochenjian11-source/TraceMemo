@@ -97,10 +97,7 @@ describe('LogsWorkspace', () => {
     expect(screen.getByText(/daily-report.png/)).toBeVisible()
 
     await user.click(screen.getByRole('combobox', { name: '筛选日志类型' }))
-    await user.click(await screen.findByRole('option', { name: '退群通知' }))
-    expect(screen.getByText('没有匹配的日志')).toBeVisible()
-
-    await user.click(screen.getByRole('combobox', { name: '筛选日志类型' }))
+    expect(screen.queryByRole('option', { name: '退群通知' })).toBeNull()
     await user.click(await screen.findByRole('option', { name: '全部类型' }))
     await user.click(screen.getByRole('combobox', { name: '筛选日志状态' }))
     await user.click(await screen.findByRole('option', { name: '全部状态' }))
@@ -123,7 +120,9 @@ describe('LogsWorkspace', () => {
   it('keeps long identifiers on one line and exposes complete values in details', async () => {
     Object.defineProperty(window, 'api', {
       configurable: true,
-      value: { listWechatActionLogs: vi.fn().mockResolvedValue(entries) } as unknown as typeof window.api
+      value: {
+        listWechatActionLogs: vi.fn().mockResolvedValue(entries)
+      } as unknown as typeof window.api
     })
     render(<LogsWorkspace />)
 
@@ -144,7 +143,9 @@ describe('LogsWorkspace', () => {
     await userEvent.click(card.getByText('查看详情'))
     expect(card.getByText('wxid_long_recipient_1234567890@chatroom.example')).toBeVisible()
     expect(
-      card.getByText('member_left_notification:49023470180@chatroom:2026-09-03T06:00:00.000Z:very-long-tail')
+      card.getByText(
+        'member_left_notification:49023470180@chatroom:2026-09-03T06:00:00.000Z:very-long-tail'
+      )
     ).toBeVisible()
   })
 })

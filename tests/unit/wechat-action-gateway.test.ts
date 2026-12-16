@@ -51,34 +51,28 @@ describe('WechatActionGateway', () => {
     return new WechatActionGateway({ getUserDataPath: () => userData })
   }
 
-  /**
-   * 退群通知 —— 迁移后由 **Automation** 发出（purpose `automation_leave_notification`）。
-   *
-   * 幂等键由 eventId 派生，与 `AutomationService.leaveNotificationIdempotencyKey` 同口径；
-   * 收件人**不再被锁死在事件所在群**（可以发给自己 / 文件传输助手 / 指定好友）。
-   */
-  function leaveNotificationAction(
+  function reportPostfixAction(
     gateway: WechatActionGateway,
     recipient: WechatActionRequest['recipient'] = { type: 'group', id: 'room@chatroom' },
     eventId = 'event-1'
   ): Promise<WechatActionResult> {
     return gateway.execute({
-      idempotencyKey: `automation_leave_notification:${eventId}`,
+      idempotencyKey: `automation_scheduled_report_postfix:${eventId}`,
       origin: 'automation',
-      purpose: 'automation_leave_notification',
+      purpose: 'automation_scheduled_report_postfix',
       triggerType: 'automation',
       executionId: `exec-${eventId}`,
       sourceId: eventId,
       recipient,
-      content: { type: 'text', text: '张三已退出群聊' }
+      content: { type: 'text', text: '日报已生成' }
     })
   }
 
-  it('sends a leave notification once and writes an audit record', async () => {
+  it('sends a report postfix once and writes an audit record', async () => {
     const userData = mkdtempSync(join(tmpdir(), 'tracememo-wechat-action-'))
     directories.push(userData)
     const gateway = new WechatActionGateway({ getUserDataPath: () => userData })
-    const result = await leaveNotificationAction(gateway)
+    const result = await reportPostfixAction(gateway)
 
     expect(result).toMatchObject({ status: 'sent', decision: 'allow' })
     expect(mocks.sender.send).toHaveBeenCalledOnce()
@@ -86,16 +80,16 @@ describe('WechatActionGateway', () => {
       type: 'text',
       to: 'room@chatroom',
       isGroup: true,
-      text: '张三已退出群聊'
+      text: '日报已生成'
     })
     const audit = readJsonSync(join(userData, 'actions', 'wechat-actions.json'))
     expect(audit).toEqual([
       expect.objectContaining({
-        purpose: 'automation_leave_notification',
+        purpose: 'automation_scheduled_report_postfix',
         recipientId: 'room@chatroom',
         sendStatus: 'sent',
         decision: 'allow',
-        contentPreview: '张三已退出群聊'
+        contentPreview: '日报已生成'
       })
     ])
   })
@@ -119,10 +113,10 @@ describe('WechatActionGateway', () => {
     })
   })
 
-  it('deduplicates the same leave event across repeated execution calls', async () => {
+  it('deduplicates the same report postfix across repeated execution calls', async () => {
     const gateway = createGateway()
-    const first = await leaveNotificationAction(gateway)
-    const second = await leaveNotificationAction(gateway)
+    const first = await reportPostfixAction(gateway)
+    const second = await reportPostfixAction(gateway)
 
     expect(second.actionId).toBe(first.actionId)
     expect(mocks.sender.send).toHaveBeenCalledOnce()
@@ -132,7 +126,7 @@ describe('WechatActionGateway', () => {
    * 迁移的核心：**不再有「只能发回原群」的作用域锁**。
    * 四种目标必须都能发出去，否则「自己 / 文件传输助手 / 指定好友」形同虚设。
    */
-  it('allows every leave-notification recipient, not just the source group', async () => {
+  it('allows every scheduled report recipient, not just the source group', async () => {
     // 四条自动化发送串行且彼此间隔 3 秒 —— 用假定时器推过去，别真的等 9 秒。
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-09-24T10:00:00.000Z'))
@@ -144,10 +138,10 @@ describe('WechatActionGateway', () => {
     })
 
     const pending = [
-      leaveNotificationAction(gateway, { type: 'group', id: 'room@chatroom' }, 'event-1'),
-      leaveNotificationAction(gateway, { type: 'contact', id: 'wxid_self' }, 'event-2'),
-      leaveNotificationAction(gateway, { type: 'contact', id: 'filehelper' }, 'event-3'),
-      leaveNotificationAction(gateway, { type: 'contact', id: 'wxid_friend' }, 'event-4')
+      reportPostfixAction(gateway, { type: 'group', id: 'room@chatroom' }, 'event-1'),
+      reportPostfixAction(gateway, { type: 'contact', id: 'wxid_self' }, 'event-2'),
+      reportPostfixAction(gateway, { type: 'contact', id: 'filehelper' }, 'event-3'),
+      reportPostfixAction(gateway, { type: 'contact', id: 'wxid_friend' }, 'event-4')
     ]
     await vi.advanceTimersByTimeAsync(AUTOMATION_SEND_INTERVAL_MS * 4)
     const results = await Promise.all(pending)
@@ -176,7 +170,7 @@ describe('WechatActionGateway', () => {
       triggerType: 'automation',
       sourceId: 'event-1',
       recipient: { type: 'group', id: 'room@chatroom' },
-      content: { type: 'text', text: '张三已退出群聊' }
+      content: { type: 'text', text: '日报已生成' }
     })
 
     expect(result).toMatchObject({
@@ -187,6 +181,18 @@ describe('WechatActionGateway', () => {
     expect(mocks.sender.send).not.toHaveBeenCalled()
   })
 
+  it('blocks the retired report postfix action', async () => {
+    const result = await createGateway().execute({
+      origin: 'automation',
+      purpose: 'automation_leave_notification',
+      triggerType: 'automation',
+      sourceId: 'old',
+      recipient: { type: 'group', id: 'room@chatroom' },
+      content: { type: 'text', text: 'old' }
+    })
+    expect(result).toMatchObject({ status: 'blocked', errorCode: 'ACTION_NOT_ALLOWED' })
+    expect(mocks.sender.send).not.toHaveBeenCalled()
+  })
   it('blocks unknown automation purposes before checking capability', async () => {
     const gateway = createGateway()
     const result = await gateway.execute({
@@ -210,7 +216,7 @@ describe('WechatActionGateway', () => {
     const gateway = createGateway()
     const result = await gateway.execute({
       origin: 'automation',
-      purpose: 'automation_leave_notification',
+      purpose: 'automation_scheduled_report_postfix',
       triggerType: 'automation',
       recipient: { type: 'group', id: 'room@chatroom' }
     } as never)
@@ -226,11 +232,11 @@ describe('WechatActionGateway', () => {
     const gateway = createGateway()
     const result = await gateway.execute({
       origin: 'automation',
-      purpose: 'automation_leave_notification',
+      purpose: 'automation_scheduled_report_postfix',
       triggerType: 'automation',
       sourceId: 'event-1',
       recipient: { type: 'group', id: '' },
-      content: { type: 'text', text: '张三已退出群聊' }
+      content: { type: 'text', text: '日报已生成' }
     })
 
     expect(result).toMatchObject({
@@ -249,7 +255,7 @@ describe('WechatActionGateway', () => {
       capabilities: { text: false, image: false, voice: false },
       message: '当前微信发送能力不可用'
     })
-    const result = await leaveNotificationAction(gateway)
+    const result = await reportPostfixAction(gateway)
 
     expect(result).toMatchObject({
       status: 'failed',
@@ -276,7 +282,7 @@ describe('WechatActionGateway', () => {
   it('converts a transport throw into SEND_FAILED', async () => {
     const gateway = createGateway()
     mocks.sender.send.mockRejectedValueOnce(new Error('connector timeout'))
-    const result = await leaveNotificationAction(gateway)
+    const result = await reportPostfixAction(gateway)
 
     expect(result).toMatchObject({
       status: 'failed',
@@ -317,11 +323,7 @@ describe('WechatActionGateway', () => {
     await vi.advanceTimersByTimeAsync(AUTOMATION_SEND_INTERVAL_MS)
     await Promise.all(pending)
 
-    expect(sentAt.map((item) => item.to)).toEqual([
-      'A@chatroom',
-      'B@chatroom',
-      'C@chatroom'
-    ])
+    expect(sentAt.map((item) => item.to)).toEqual(['A@chatroom', 'B@chatroom', 'C@chatroom'])
     expect(sentAt[1].at - sentAt[0].at).toBe(AUTOMATION_SEND_INTERVAL_MS)
     expect(sentAt[2].at - sentAt[1].at).toBe(AUTOMATION_SEND_INTERVAL_MS)
     vi.useRealTimers()
@@ -337,10 +339,10 @@ describe('WechatActionGateway', () => {
       if (sentAt.length === 1) throw new Error('first failed')
       return { success: true, status: {} }
     })
-    const first = leaveNotificationAction(gateway)
+    const first = reportPostfixAction(gateway)
     await vi.advanceTimersByTimeAsync(0)
     // 第二条用不同的 eventId → 不同的幂等键，才会真的进队列。
-    const second = leaveNotificationAction(gateway, { type: 'group', id: 'room@chatroom' }, 'event-2')
+    const second = reportPostfixAction(gateway, { type: 'group', id: 'room@chatroom' }, 'event-2')
 
     await vi.advanceTimersByTimeAsync(AUTOMATION_SEND_INTERVAL_MS)
     const results = await Promise.all([first, second])
@@ -450,7 +452,7 @@ describe('WechatActionGateway', () => {
       .mockResolvedValueOnce({ ...readyCapability, ready: false })
       .mockResolvedValueOnce(readyCapability)
 
-    await expect(leaveNotificationAction(gateway)).resolves.toMatchObject({
+    await expect(reportPostfixAction(gateway)).resolves.toMatchObject({
       status: 'failed',
       errorCode: 'SEND_CAPABILITY_UNAVAILABLE'
     })

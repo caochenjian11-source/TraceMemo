@@ -28,10 +28,7 @@ describe.skipIf(!packagedRoot)('打包后的模板资源', () => {
 
     const list = await catalog.list()
     expect(list.map((item) => item.template.templateId).sort()).toEqual([
-      'douyin-sender',
-      'group-chat-bot',
-      'keyword-bot',
-      'morning-digest'
+      'smart-monitor'
     ])
     // 资源自包含：索引里的 zip 就在同一目录，且哈希匹配（damaged 会暴露不一致）。
     expect(list.every((item) => item.state !== 'damaged')).toBe(true)
@@ -46,7 +43,7 @@ describe.skipIf(!packagedRoot)('打包后的模板资源', () => {
       probePython: () => '/usr/bin/python3',
       probeChrome: () => '/usr/bin/chrome'
     })
-    for (const templateId of ['keyword-bot', 'group-chat-bot', 'morning-digest', 'douyin-sender']) {
+    for (const templateId of ['smart-monitor']) {
       const resolved = await catalog.resolveZip(templateId)
       expect(fs.existsSync(resolved.path)).toBe(true)
       expect(resolved.template.sha256).toMatch(/^[a-f0-9]{64}$/)

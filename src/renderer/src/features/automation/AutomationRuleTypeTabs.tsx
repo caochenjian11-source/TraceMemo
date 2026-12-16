@@ -11,13 +11,9 @@ import { AUTOMATION_RULE_TYPE_LABELS, type AutomationRuleType } from '../../../.
 export type AutomationRuleTabType = AutomationRuleType
 
 /**
- * Tab 顺序 = 触发方式的演进：消息触发 → 时间触发 → 系统事件触发。
+ * Tab 顺序 = 触发方式的演进：消息触发 → 时间触发。
  */
-const RULE_TABS: AutomationRuleTabType[] = [
-  'daily_report',
-  'scheduled_report',
-  'leave_notification'
-]
+const RULE_TABS: AutomationRuleTabType[] = ['daily_report', 'scheduled_report']
 
 const TAB_LABELS: Record<AutomationRuleTabType, string> = AUTOMATION_RULE_TYPE_LABELS
 

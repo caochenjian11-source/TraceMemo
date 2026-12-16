@@ -41,11 +41,6 @@ vi.mock('../../src/main/services/agent-hub-service', () => ({
     testSend: vi.fn()
   }
 }))
-vi.mock('../../src/main/services/group-exit-monitor-service', () => ({
-  groupExitMonitorService: {
-    getState: () => ({ enabled: false, running: false, monitoredRoomIds: [] })
-  }
-}))
 vi.mock('../../src/main/services/wechat-action-gateway', () => ({
   wechatActionGateway: { execute: vi.fn() }
 }))

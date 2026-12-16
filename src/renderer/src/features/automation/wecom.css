@@ -1,0 +1,48 @@
+.wecom-panel {
+  display: grid;
+  gap: 18px;
+  width: min(720px, 100%);
+  padding: 22px;
+  border: 1px solid var(--wxex-border);
+  border-radius: 14px;
+  background: var(--wxex-bg-elevated);
+  font-size: 14px;
+}
+.wecom-panel h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.wecom-panel small {
+  display: block;
+  color: var(--wxex-text-secondary);
+  line-height: 1.65;
+  font-size: 13px;
+  margin-top: 4px;
+}
+.wecom-panel input[type='password'] {
+  width: 100%;
+  box-sizing: border-box;
+  display: block;
+  margin-top: 8px;
+  border: 1px solid var(--wxex-border);
+  background: var(--wxex-bg-main);
+  color: inherit;
+  padding: 10px;
+  border-radius: 7px;
+}
+.wecom-panel input[type='checkbox'] {
+  accent-color: var(--wxex-brand);
+  vertical-align: middle;
+}
+.wecom-option,
+.wecom-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.wecom-option {
+  justify-content: space-between;
+  border-top: 1px solid var(--wxex-border);
+  padding-top: 14px;
+}

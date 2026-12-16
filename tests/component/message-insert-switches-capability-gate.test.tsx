@@ -59,12 +59,7 @@ function snapshotOf(
       message
     },
     switches: {
-      recall_notice: baseStatus(desired.recall) as never,
-      group_exit_notice: baseStatus(desired.exit, {
-        switch: 'group_exit_notice',
-        mode: 'event',
-        effectiveEnabled: canEnable ? desired.exit : false
-      }) as never
+      recall_notice: baseStatus(desired.recall) as never
     }
   }
 }
@@ -77,14 +72,13 @@ function installApi(snapshot: MsgInsertSwitchesSnapshot): void {
 }
 
 describe('MessageInsertSwitches 能力门禁', () => {
-  it('没有授权时两个未开启的开关都不可操作，并给出激活引导', async () => {
+  it('没有授权时未开启的防撤回开关不可操作，并给出激活引导', async () => {
     installApi(snapshotOf(false, { recall: false, exit: false }))
     render(<MessageInsertSwitches />)
 
-    await waitFor(() => expect(screen.getAllByRole('switch').length).toBe(2))
+    await waitFor(() => expect(screen.getAllByRole('switch').length).toBe(1))
     const switches = screen.getAllByRole('switch')
     expect(switches[0]).toBeDisabled()
-    expect(switches[1]).toBeDisabled()
     expect(screen.getByText(/需要有效授权才能开启/)).toBeTruthy()
   })
 
@@ -92,20 +86,18 @@ describe('MessageInsertSwitches 能力门禁', () => {
     installApi(snapshotOf(false, { recall: true, exit: true }))
     render(<MessageInsertSwitches />)
 
-    await waitFor(() => expect(screen.getAllByRole('switch').length).toBe(2))
+    await waitFor(() => expect(screen.getAllByRole('switch').length).toBe(1))
     const switches = screen.getAllByRole('switch')
     expect(switches[0]).not.toBeDisabled()
-    expect(switches[1]).not.toBeDisabled()
   })
 
   it('授权有效时允许开启', async () => {
     installApi(snapshotOf(true, { recall: false, exit: false }))
     render(<MessageInsertSwitches />)
 
-    await waitFor(() => expect(screen.getAllByRole('switch').length).toBe(2))
+    await waitFor(() => expect(screen.getAllByRole('switch').length).toBe(1))
     const switches = screen.getAllByRole('switch')
     expect(switches[0]).not.toBeDisabled()
-    expect(switches[1]).not.toBeDisabled()
   })
 
   it('缺组件时提示组件缺失，而不是「没授权」', async () => {

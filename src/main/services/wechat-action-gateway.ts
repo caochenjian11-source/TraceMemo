@@ -30,9 +30,6 @@ const AUTOMATION_PURPOSE_ALLOWLIST = new Set([
   // 以 ACTION_NOT_ALLOWED 拦下 —— 那是有意的闸门，不是 bug。
   'automation_reply',
   'automation_report',
-  // 退群通知（由 Automation 发出）。目标可以是群 / 自己 / 文件传输助手 / 指定好友，
-  // 所以**不绑定**任何 "只能发回原群" 的作用域锁。
-  'automation_leave_notification',
   // 定时日报（由 Automation 的 `scheduled_report` 规则发出）。目标是四选一，
   // 同样**不绑定**任何作用域锁。
   'automation_scheduled_report',
